@@ -416,6 +416,17 @@ function Registre({ d, aller }: P & { aller: (v: string) => void }) {
 
 /* =================================================================== FACTURES */
 
+function DeviseNouveauDocument({ valeur, choisir }: { valeur: Devise; choisir: (devise: Devise) => void }) {
+  return <div className="w-full sm:w-56">
+    <Field label="Devise du nouveau document">
+      <Select aria-label="Devise du nouveau document" value={valeur}
+        onChange={(e) => choisir(e.target.value as Devise)}>
+        {devises.map(({code, libelle}) => <option key={code} value={code}>{libelle}</option>)}
+      </Select>
+    </Field>
+  </div>;
+}
+
 function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
   const entreprise = useEntreprise();
   const telechargerDemo = async (f: Facture) => {
@@ -430,6 +441,7 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
     window.location.assign(data.signedUrl);
   };
   const [erreurPdf, setErreurPdf] = useState("");
+  const [deviseNouvelle, setDeviseNouvelle] = useState<Devise>("CDF");
   const [edit, setEdit] = useState<Facture | null>(null);
   const [payer, setPayer] = useState<Facture | null>(null);
   const [imprimer, setImprimer] = useState<Facture | null>(null);
@@ -452,10 +464,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
     return `FAC/${an}/${String(n).padStart(4, "0")}`;
   };
 
+  const tauxDefaut = { CDF: 1, EUR: d.tauxEur, USD: d.taux };
   const vide = (): Facture => ({
     id: "", numero: numero(), client_id: d.clients[0]?.id ?? "", objet: "",
     date: today(), echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-    devise: "CDF", taux: 1, lignes: [{ designation: "", qte: 1, pu: 0 }],
+    devise: deviseNouvelle, taux: tauxDefaut[deviseNouvelle], lignes: [{ designation: "", qte: 1, pu: 0 }],
     statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
   });
 
@@ -513,6 +526,8 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
           )}
         </div>
       }>Factures</Titre>
+
+      {peutEcrire && <DeviseNouveauDocument valeur={deviseNouvelle} choisir={setDeviseNouvelle} />}
 
       {/* Filtres par état. Chaque onglet porte son compte : on sait ce qu'on
           va trouver avant de cliquer. */}
@@ -618,11 +633,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
 
       {erreurPdf && <p role="alert" className="text-sm text-red-700">{erreurPdf}</p>}
 
-      {edit && <FormFacture f={edit} clients={d.clients} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} onSave={enregistrer} onClose={() => setEdit(null)} />}
+      {edit && <FormFacture f={edit} clients={d.clients} tauxDefaut={tauxDefaut} onSave={enregistrer} onClose={() => setEdit(null)} />}
 
       {payer && (
         <FormPaiement
-          f={payer} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} reste={Math.max(0, resteCdf(payer, paiementsDe(payer.id)))}
+          f={payer} tauxDefaut={tauxDefaut} reste={Math.max(0, resteCdf(payer, paiementsDe(payer.id)))}
           onClose={() => setPayer(null)}
           onSave={async (p) => {
             if (await ecrire(supabase.from("paiements").insert({ ...p, facture_id: payer.id }))) setPayer(null);
@@ -697,6 +712,9 @@ function VueImpression({
   const aSigner = f.statut === "emise" && reserveAuxDocumentsReels(f.numero);
   const [marques, setMarques] = useState<Marques | null>(aSigner ? null : {});
   const [erreurMarques, setErreurMarques] = useState("");
+  const [avecCachet, setAvecCachet] = useState(false);
+  const { cachet, ...sansCachet } = marques ?? {};
+  const marquesChoisies = avecCachet && cachet ? { ...sansCachet, cachet } : sansCachet;
   useEffect(() => {
     if (!aSigner) return;
     let actif = true;
@@ -709,7 +727,7 @@ function VueImpression({
   const pdf = async () => {
     setErreur(""); setTelechargement(true);
     try {
-      await telechargerDocument(entreprise, f, client, { proforma: false, paiements, statut: f.statut }, marques ?? undefined);
+      await telechargerDocument(entreprise, f, client, { proforma: false, paiements, statut: f.statut }, marquesChoisies);
     } catch (e) { setErreur((e as Error).message); }
     finally { setTelechargement(false); }
   };
@@ -726,13 +744,19 @@ function VueImpression({
         <div className="flex gap-2">
           <Btn onClick={onClose}>Fermer</Btn>
           <Btn disabled={marques === null} onClick={() => window.print()} title="Imprimer"><Printer size={15} /> Imprimer</Btn>
-          <Btn variant="primary" disabled={telechargement} onClick={pdf}>Télécharger le PDF</Btn>
+          <Btn variant="primary" disabled={telechargement || marques === null} onClick={pdf}>Télécharger le PDF</Btn>
         </div>
       </div>
 
+      {aSigner && <label className="rien-a-imprimer mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm text-navy-900">
+        <input type="checkbox" checked={avecCachet} disabled={!cachet || telechargement}
+          onChange={(e) => setAvecCachet(e.target.checked)} />
+        Inclure le cachet de l’entreprise
+        {marques && !cachet && <span className="text-xs text-acier">Aucun cachet configuré.</span>}
+      </label>}
       {(erreur || erreurMarques) && <p role="alert" className="rien-a-imprimer mx-auto mb-3 max-w-[210mm] rounded bg-red-50 p-3 text-red-700">{erreur || erreurMarques}</p>}
       <div className="mx-auto max-w-[210mm] rounded-xl bg-white shadow-2xl">
-        <FacturePapier f={f} client={client} paiements={paiements} marques={marques ?? {}} />
+        <FacturePapier f={f} client={client} paiements={paiements} marques={marquesChoisies} />
       </div>
 
       <p className="rien-a-imprimer mx-auto mt-4 max-w-[210mm] text-center text-xs text-ciel-300">
@@ -816,11 +840,13 @@ function VueHistorique({
 
 function Proformas({ d, supabase, charger }: P) {
   const entreprise = useEntreprise();
+  const [deviseNouvelle, setDeviseNouvelle] = useState<Devise>("CDF");
   const [edition, setEdition] = useState<Facture | null>(null);
   const [erreur, setErreur] = useState("");
   const [telechargement, setTelechargement] = useState<string | null>(null);
   const client = (id: string) => d.clients.find((c) => c.id === id);
 
+  const tauxDefaut = { CDF: 1, EUR: d.tauxEur, USD: d.taux };
   const nouvelle = (): Facture => {
     const date = today();
     const prefixe = `PRO/${date.slice(0, 4)}/`;
@@ -829,7 +855,7 @@ function Proformas({ d, supabase, charger }: P) {
     return {
       id: "", numero: prefixe + String(prochain).padStart(4, "0"), client_id: d.clients[0]?.id ?? "",
       objet: "", date, echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-      devise: "CDF", taux: 1, lignes: [{ designation: "", qte: 1, pu: 0 }],
+      devise: deviseNouvelle, taux: tauxDefaut[deviseNouvelle], lignes: [{ designation: "", qte: 1, pu: 0 }],
       statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
     };
   };
@@ -865,6 +891,7 @@ function Proformas({ d, supabase, charger }: P) {
     <Titre action={<Btn disabled={!d.clients.length} variant="primary" onClick={() => { setErreur(""); setEdition(nouvelle()); }}>
       <Plus size={15} /> Nouvelle proforma
     </Btn>}>Proformas</Titre>
+    <DeviseNouveauDocument valeur={deviseNouvelle} choisir={setDeviseNouvelle} />
     {!d.clients.length && <p className="text-sm text-acier">Créez un client pour établir une proforma.</p>}
     {erreur && !edition && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
     <div className="overflow-x-auto rounded-xl bg-white shadow-carte ring-1 ring-ciel-100">
@@ -892,7 +919,7 @@ function Proformas({ d, supabase, charger }: P) {
         </tbody>
       </table>
     </div>
-    {edition && <FormFacture f={edition} clients={d.clients} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} proforma erreur={erreur}
+    {edition && <FormFacture f={edition} clients={d.clients} tauxDefaut={tauxDefaut} proforma erreur={erreur}
       onSave={enregistrer} onClose={() => { setErreur(""); setEdition(null); }} />}
   </div>;
 }
@@ -927,14 +954,6 @@ function FormFacture({
       : f.id ? `Facture ${f.numero}` : "Nouvelle facture"} onClose={() => { if (!busy) onClose(); }} wide>
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Client">
-            <Select aria-label="Client" value={v.client_id} onChange={maj("client_id")}>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.denomination}</option>)}
-            </Select>
-          </Field>
-          <Field label="Numéro"><Input value={v.numero} onChange={maj("numero")} /></Field>
-          <Field label="Date"><Input type="date" value={v.date} onChange={maj("date")} /></Field>
-          <Field label={proforma ? "Valable jusqu’au" : "Échéance"}><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
           <Field label="Devise">
             <Select aria-label="Devise" value={v.devise} onChange={(e) => {
               const devise = e.target.value as Devise;
@@ -947,6 +966,14 @@ function FormFacture({
           <Field label={`Taux en FC pour 1 ${v.devise}`} hint="Ce taux est conservé sur le document.">
             <Input type="number" min="0.0001" step="any" value={v.taux || ""} onChange={maj("taux")} disabled={v.devise === "CDF"} />
           </Field>
+          <Field label="Client">
+            <Select aria-label="Client" value={v.client_id} onChange={maj("client_id")}>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.denomination}</option>)}
+            </Select>
+          </Field>
+          <Field label="Numéro"><Input value={v.numero} onChange={maj("numero")} /></Field>
+          <Field label="Date"><Input type="date" value={v.date} onChange={maj("date")} /></Field>
+          <Field label={proforma ? "Valable jusqu’au" : "Échéance"}><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
         </div>
 
         <Field label="Objet"><Input value={v.objet ?? ""} onChange={maj("objet")} placeholder="Dashboard Power BI — phase 1" /></Field>

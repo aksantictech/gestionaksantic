@@ -71,14 +71,15 @@ configure les comptes de la société. Le PDF de proforma reprend uniquement
 les comptes de la devise du document.
 
 Les factures et proformas utilisent le FC (CDF) par défaut. L’euro et le dollar
-sont disponibles dans le champ **Devise**. Dans **Paramètres → Admin**,
+sont disponibles en haut de chaque écran et du formulaire **Devise**.
+Le choix en haut de l’écran initialise les nouveaux documents. Dans **Paramètres → Admin**,
 l’administrateur peut saisir les taux proposés en FC pour un EUR ou un USD.
 Le taux enregistré est propre au document ou à l’encaissement.
 
 Dans **Paramètres → Signature et cachet**, le super administrateur dépose,
 remplace ou retire les images PNG/JPEG de l’entreprise affichée. Elles sont
 ajoutées à l’aperçu imprimable des factures émises et aux PDF de gestion des
-factures émises et des proformas. Les modèles DEMO et les PDF du DEF gardent
+factures émises et des proformas. Sur une facture émise, cochez **Inclure le cachet de l’entreprise** dans l’aperçu pour l’ajouter à l’impression et au PDF. Les modèles DEMO et les PDF du DEF gardent
 leur contenu d’origine.
 
 ### Démonstration locale
