@@ -904,7 +904,7 @@ function FormFacture({
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Client">
-            <Select value={v.client_id} onChange={maj("client_id")}>
+            <Select aria-label="Client" value={v.client_id} onChange={maj("client_id")}>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.denomination}</option>)}
             </Select>
           </Field>
@@ -912,7 +912,7 @@ function FormFacture({
           <Field label="Date"><Input type="date" value={v.date} onChange={maj("date")} /></Field>
           <Field label={proforma ? "Valable jusqu’au" : "Échéance"}><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
           <Field label="Devise">
-            <Select value={v.devise} onChange={(e) =>
+            <Select aria-label="Devise" value={v.devise} onChange={(e) =>
               setV({ ...v, devise: e.target.value as Devise, taux: e.target.value === "CDF" ? 1 : v.devise === "CDF" ? tauxDefaut : v.taux })}>
               <option value="USD">USD</option><option value="CDF">CDF</option>
             </Select>

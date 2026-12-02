@@ -28,7 +28,7 @@ export async function telechargerDocument(
   const [{ jsPDF }, reponse] = await Promise.all([import("jspdf"), fetch(logo)]);
   if (!reponse.ok) throw new Error("Le logo de l’entreprise est indisponible.");
   const image = new Uint8Array(await reponse.arrayBuffer());
-  const pdf = new jsPDF();
+  const pdf = new jsPDF({ compress: true });
   const societe = entreprises[entreprise];
   const couleur = entreprise === "imara" ? "#087957" : "#233b68";
   const type = options.proforma ? "Facture proforma" : "Facture";
