@@ -1,3 +1,4 @@
+import type { CompteBancaire, Proforma } from "@/lib/documents-commerciaux";
 import type { supabaseBrowser } from "@/lib/supabase-client";
 import type {
   Profile, Client, Facture, Paiement, Depense, Employe, Contrat, Projet, Lettre,
@@ -7,6 +8,7 @@ import type { Budget } from "@/lib/budget";
 
 /** L'état complet chargé une fois, partagé par tous les écrans. */
 export type Data = {
+  proformas: Proforma[]; comptesBancaires: CompteBancaire[];
   clients: Client[]; factures: Facture[]; paiements: Paiement[]; depenses: Depense[];
   employes: Employe[]; contrats: Contrat[]; projets: Projet[]; lettres: Lettre[];
   historique: HistoriqueFacture[];

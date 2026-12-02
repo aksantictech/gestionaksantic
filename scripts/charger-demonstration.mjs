@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
+import { fileURLToPath } from "node:url";
 
 const { NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
 const url = new URL(NEXT_PUBLIC_SUPABASE_URL);
@@ -73,8 +74,10 @@ async function documentDemo({ societe, numero, nomClient, designation, quantite,
   ecrit("DÉMONSTRATION · HORS DEF · SANS VALEUR FISCALE", 54, 57, {
     gras: true, couleur: "#714412", width: 487, align: "center",
   });
-  ecrit(societe.nom, 42, 106, { taille: 13, gras: true, couleur: societe.couleur });
-  ecrit("Modèle de facture", 42, 129, { taille: 29, gras: true });
+  const logo = societe.id === "imara" ? "../public/imara-invest.png" : "../components/apercu-marque-blanc.png";
+  doc.image(fileURLToPath(new URL(logo, import.meta.url)), 42, 103, { fit: [54, 54] });
+  ecrit(societe.nom, 108, 106, { taille: 13, gras: true, couleur: societe.couleur });
+  ecrit("Modèle de facture", 108, 129, { taille: 29, gras: true });
   ecrit(numero, 399, 112, { taille: 13, gras: true, width: 154, align: "right" });
   ecrit("Émise le 02/12/2026", 399, 136, { width: 154, align: "right" });
   ecrit("Échéance le 23/12/2026", 399, 152, { width: 154, align: "right" });

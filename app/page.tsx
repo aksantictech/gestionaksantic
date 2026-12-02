@@ -77,7 +77,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   if (!estEntreprise(r.profil.entreprise)) {
     return <main className="p-8">La migration multi-entreprises doit être appliquée à la base.</main>;
   }
-  if (r.profil.super_admin && !estEntreprise(entreprise)) {
+  const choixPossible = r.profil.super_admin || r.profil.acces_deux;
+  if (choixPossible && !estEntreprise(entreprise)) {
     return (
       <main className="flex min-h-screen items-center bg-[#f7f9fc] px-5 py-12 sm:px-8"
         style={{ backgroundImage: "radial-gradient(ellipse at 12% 18%, #dceaf8 0%, transparent 52%), radial-gradient(ellipse at 87% 90%, #e8f4ec 0%, transparent 53%)" }}>
@@ -105,6 +106,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       </main>
     );
   }
-  const active = r.profil.super_admin && estEntreprise(entreprise) ? entreprise : r.profil.entreprise;
+  const active = choixPossible && estEntreprise(entreprise) ? entreprise : r.profil.entreprise;
   return <Gestion key={active} profil={r.profil} entreprise={active} />;
 }

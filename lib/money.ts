@@ -46,7 +46,7 @@ export const dateFr = (d?: string | null) =>
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-export const totalFacture = (f: Facture) =>
+export const totalFacture = (f: Pick<Facture, "lignes">) =>
   (f.lignes || []).reduce((s, l) => s + Number(l.qte || 0) * Number(l.pu || 0), 0);
 
 export const payeCdf = (paiements: Paiement[]) =>

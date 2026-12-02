@@ -38,8 +38,7 @@ where email = 'adresse-du-proprietaire@example.com';
 
 Le super administrateur choisit Aksantic Tech ou Imara Invest après connexion.
 Dans **Paramètres → Utilisateurs**, les nouveaux comptes rejoignent l’entreprise
-affichée. Le super administrateur peut transférer un compte vers l’autre
-entreprise. **Paramètres → Admin** regroupe la fiche société et le taux de change.
+affichée. Le super administrateur peut attribuer une entreprise ou les deux à un compte. **Paramètres → Admin** regroupe la fiche société et le taux de change.
 
 ## Mise à jour d’une installation existante
 
@@ -47,7 +46,9 @@ Sur une base Supabase existante au niveau de la migration 005, appliquer
 `supabase/migration-006.sql` avant de déployer le nouveau code. Cette migration
 attribue les données et comptes existants à Aksantic Tech. Promouvoir ensuite
 le compte du propriétaire avec la requête ci-dessus. Pour une base neuve,
-exécuter `schema.sql` puis les migrations 002 à 006 dans l’ordre.
+exécuter `schema.sql` puis les migrations 002 à 008 dans l’ordre.
+Sur une installation au niveau 006, appliquer `supabase/migration-007.sql`
+puis `supabase/migration-008.sql` avant la mise à jour de l’application.
 
 Sur l’hébergeur, configurer les trois variables Supabase pour la base cible.
 Définir `NEXT_PUBLIC_IMARA_NIF` après vérification du NIF officiel d’Imara.
@@ -61,6 +62,14 @@ Dans **Suivi DGI**, enregistrer la référence et joindre le PDF émis par le
 dispositif fiscal de l’entreprise. La fiscalisation se fait sur e-DEF ou avec
 une solution autorisée par la DGI. [Réforme de la facture normalisée](https://dgi.gouv.cd/reforme-de-la-facture-normalisee/).
 
+### Proformas et paiements
+
+**Proformas** permet de créer un document lié à un client, avec ses lignes,
+sa devise et sa date de validité. Le téléchargement PDF intègre le logo de
+l’entreprise. Dans **Paramètres → Coordonnées bancaires**, l’administrateur
+configure les comptes de la société. Le PDF de proforma reprend uniquement
+les comptes de la devise du document.
+
 ### Démonstration locale
 
 ```powershell
@@ -71,6 +80,17 @@ Cette commande charge cinq clients fictifs et cinq factures en CDF par
 entreprise. Les lignes `DEMO/…` proposent le bouton **PDF test**. Chaque
 document porte la mention « Démonstration · Hors DEF » et son QR contient les
 données d’exemple. La commande cible exclusivement Supabase sur localhost.
+
+## Gestion des comptes
+
+**Paramètres → Mon compte** permet de modifier le nom, l’adresse email, le
+poste, le téléphone et le mot de passe. Selon la configuration Supabase Auth,
+un changement d’email demande une confirmation.
+
+Dans **Utilisateurs**, les comptes archivés sont accessibles depuis **Archives**
+pour restauration ou suppression. Le compte super administrateur est protégé.
+L’affectation aux deux entreprises donne le rôle du compte dans chacune et
+reste gérée par le super administrateur.
 
 ## Rôles
 

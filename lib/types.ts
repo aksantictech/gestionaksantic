@@ -6,6 +6,7 @@ export type Devise = "USD" | "CDF";
 export interface Profile {
   id: string; email: string; full_name: string; poste: string | null;
   role: Role; is_active: boolean; entreprise: Entreprise; super_admin: boolean;
+  acces_deux: boolean; archive_le: string | null; telephone: string | null;
 }
 export interface Client {
   id: string; denomination: string; contact: string | null; email: string | null;

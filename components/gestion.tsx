@@ -23,6 +23,8 @@ import type {
 import type { Data, P } from "./shared";
 import { Tag, Btn, Input, Select, Field, Modal, Empty, Money, inputCls, champCls } from "./ui";
 import { FacturePapier } from "./facture-papier";
+import { CoordonneesBancaires } from "./banque";
+import { telechargerDocument, type CompteBancaire, type Proforma } from "@/lib/documents-commerciaux";
 import { AksanticLogo, AksanticMark } from "./logo";
 import { FondClair } from "./fond";
 import { Fichier } from "./fichier";
@@ -42,11 +44,12 @@ export default function Gestion({ profil, entreprise }: { profil: Profile; entre
   return <EntrepriseContexte.Provider value={entreprise}><EspaceGestion profil={profil} /></EntrepriseContexte.Provider>;
 }
 
-function EspaceGestion({ profil }: { profil: Profile }) {
+function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
   const entreprise = useEntreprise();
   const supabase = useMemo(() => supabaseBrowser(entreprise), [entreprise]);
   const router = useRouter();
   const [d, setD] = useState<Data | null>(null);
+  const profil = d?.profiles.find((p) => p.id === profilInitial.id) ?? profilInitial;
   // Un membre n'a pas accès à Synthèse : sa page d'accueil est l'activité.
   const [vue, setVue] = useState(
     profil.role === "admin" || profil.role === "finance" ? "synthese" : "clients",
@@ -61,7 +64,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
   const peutVoirArgent = peutEcrire;
 
   const charger = useCallback(async () => {
-    const [cl, fa, pa, de, em, co, pr, le, hi, bu, pf, tx] = await Promise.all([
+    const [cl, fa, pa, de, em, co, pr, le, hi, bu, pf, tx, pro, banque] = await Promise.all([
       supabase.from("clients").select("*").order("denomination"),
       supabase.from("factures").select("*").order("date", { ascending: false }),
       supabase.from("paiements").select("*"),
@@ -73,14 +76,16 @@ function EspaceGestion({ profil }: { profil: Profile }) {
       supabase.from("facture_historique").select("*").order("at", { ascending: false }).limit(500),
       supabase.from("budgets").select("*").order("annee", { ascending: false }),
       supabase.from("profiles").select("*").order("full_name"),
-      supabase.from("parametres").select("valeur").eq("cle", "taux_usd_cdf").single(),
+      supabase.from("parametres").select("valeur").eq("cle", "taux_usd_cdf").maybeSingle(),
+      supabase.from("proformas").select("*").order("date", { ascending: false }).order("numero", { ascending: false }),
+      supabase.from("parametres").select("valeur").eq("cle", "banque").maybeSingle(),
     ]);
 
     // Un écran vide sans explication, c'est le pire des deux mondes : on croit
     // qu'il n'y a pas de données alors que la requête a échoué. On le dit.
     const rate = [
       ["clients", cl], ["factures", fa], ["paiements", pa], ["dépenses", de],
-      ["équipe", em], ["contrats", co], ["projets", pr], ["lettres", le],
+      ["équipe", em], ["contrats", co], ["projets", pr], ["lettres", le], ["proformas", pro], ["coordonnées bancaires", banque],
     ].filter(([, r]) => (r as { error: unknown }).error);
 
     if (rate.length) {
@@ -93,6 +98,8 @@ function EspaceGestion({ profil }: { profil: Profile }) {
     }
 
     setD({
+      proformas: pro.data ?? [],
+      comptesBancaires: Array.isArray(banque.data?.valeur) ? banque.data.valeur as CompteBancaire[] : [],
       clients: cl.data ?? [], factures: fa.data ?? [], paiements: pa.data ?? [],
       depenses: de.data ?? [], employes: em.data ?? [], contrats: co.data ?? [],
       projets: pr.data ?? [], lettres: le.data ?? [], historique: hi.data ?? [],
@@ -130,6 +137,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
     { id: "budget", label: "Budget", icon: Target },
     { id: "registre", label: "Registre", icon: LayoutDashboard },
     { id: "factures", label: "Factures", icon: FileText },
+    { id: "proformas", label: "Proformas", icon: FileText },
   ];
   const menuCommun = [
     { id: "lettres", label: "Lettres", icon: Mail },
@@ -150,6 +158,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
     ...(peutVoirArgent ? [{
       id: "parametres", label: profil.role === "admin" ? "Admin" : "Entreprise et taux", icon: ShieldCheck,
     }] : []),
+    ...(peutVoirArgent ? [{ id: "banque", label: "Coordonnées bancaires", icon: Wallet }] : []),
     { id: "compte", label: "Mon compte", icon: Settings },
   ];
   const dansParametres = sousMenus.some((item) => item.id === vue);
@@ -165,7 +174,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
         <aside className="relative z-10 flex shrink-0 flex-col bg-navy-900 lg:min-h-screen lg:w-60">
           <div className="px-5 py-6">
             {entreprise === "imara" ? <ImaraLogo size={64} /> : <AksanticLogo size={34} clair />}
-            {profil.super_admin && <a className="mt-3 block text-xs text-ciel-200 underline" href="/">
+            {(profil.super_admin || profil.acces_deux) && <a className="mt-3 block text-xs text-ciel-200 underline" href="/">
               Changer d’entreprise
             </a>}
           </div>
@@ -247,6 +256,12 @@ function EspaceGestion({ profil }: { profil: Profile }) {
           {peutVoirArgent && vue === "budget" && <BudgetVue {...props} />}
           {peutVoirArgent && vue === "registre" && <Registre {...props} aller={setVue} />}
           {peutVoirArgent && vue === "factures" && <Factures {...props} />}
+          {peutVoirArgent && vue === "proformas" && <Proformas {...props} />}
+          {peutVoirArgent && vue === "banque" && <CoordonneesBancaires
+            comptes={d.comptesBancaires} modifiable={profil.role === "admin"}
+            enregistrer={(valeur) => ecrire(supabase.from("parametres").upsert(
+              { entreprise, cle: "banque", valeur }, { onConflict: "entreprise,cle" },
+            ))} />}
           {vue === "clients" && <Clients {...props} />}
           {vue === "depenses" && <Depenses {...props} />}
           {vue === "contrats" && <Contrats {...props} />}
@@ -596,7 +611,7 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
 
       {erreurPdf && <p role="alert" className="text-sm text-red-700">{erreurPdf}</p>}
 
-      {edit && <FormFacture f={edit} clients={d.clients} onSave={enregistrer} onClose={() => setEdit(null)} />}
+      {edit && <FormFacture f={edit} clients={d.clients} tauxDefaut={d.taux} onSave={enregistrer} onClose={() => setEdit(null)} />}
 
       {payer && (
         <FormPaiement
@@ -669,6 +684,16 @@ function SuiviFiscal({ f, onClose, enregistrer }: {
 function VueImpression({
   f, client, paiements, onClose,
 }: { f: Facture; client: Client | undefined; paiements: Paiement[]; onClose: () => void }) {
+  const entreprise = useEntreprise();
+  const [erreur, setErreur] = useState("");
+  const [telechargement, setTelechargement] = useState(false);
+  const pdf = async () => {
+    setErreur(""); setTelechargement(true);
+    try {
+      await telechargerDocument(entreprise, f, client, { proforma: false, paiements, statut: f.statut });
+    } catch (e) { setErreur((e as Error).message); }
+    finally { setTelechargement(false); }
+  };
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -681,12 +706,12 @@ function VueImpression({
         <p className="text-sm font-medium text-white">Facture {f.numero}</p>
         <div className="flex gap-2">
           <Btn onClick={onClose}>Fermer</Btn>
-          <Btn variant="primary" onClick={() => window.print()}>
-            <Printer size={15} /> Imprimer / Enregistrer en PDF
-          </Btn>
+          <Btn onClick={() => window.print()} title="Imprimer"><Printer size={15} /> Imprimer</Btn>
+          <Btn variant="primary" disabled={telechargement} onClick={pdf}>Télécharger le PDF</Btn>
         </div>
       </div>
 
+      {erreur && <p role="alert" className="rien-a-imprimer mx-auto mb-3 max-w-[210mm] rounded bg-red-50 p-3 text-red-700">{erreur}</p>}
       <div className="mx-auto max-w-[210mm] rounded-xl bg-white shadow-2xl">
         <FacturePapier f={f} client={client} paiements={paiements} />
       </div>
@@ -770,9 +795,94 @@ function VueHistorique({
 }
 
 
+function Proformas({ d, supabase, charger }: P) {
+  const entreprise = useEntreprise();
+  const [edition, setEdition] = useState<Facture | null>(null);
+  const [erreur, setErreur] = useState("");
+  const [telechargement, setTelechargement] = useState<string | null>(null);
+  const client = (id: string) => d.clients.find((c) => c.id === id);
+
+  const nouvelle = (): Facture => {
+    const date = today();
+    const prefixe = `PRO/${date.slice(0, 4)}/`;
+    const prochain = Math.max(0, ...d.proformas.map((p) => p.numero.startsWith(prefixe)
+      ? Number(p.numero.slice(prefixe.length)) || 0 : 0)) + 1;
+    const devise = d.comptesBancaires[0]?.devise ?? "USD";
+    return {
+      id: "", numero: prefixe + String(prochain).padStart(4, "0"), client_id: d.clients[0]?.id ?? "",
+      objet: "", date, echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+      devise, taux: devise === "CDF" ? 1 : d.taux, lignes: [{ designation: "", qte: 1, pu: 0 }],
+      statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
+    };
+  };
+
+  const enregistrer = async (f: Facture) => {
+    setErreur("");
+    const { id, numero, client_id, objet, date, echeance, devise, taux, lignes } = f;
+    if (!client_id || !numero.trim() || !date || !echeance || echeance < date ||
+        !Number.isFinite(taux) || taux <= 0 ||
+        !lignes.length || lignes.some((l) => !l.designation.trim() || !Number.isFinite(l.qte) ||
+          l.qte <= 0 || !Number.isFinite(l.pu) || l.pu < 0)) {
+      setErreur("Vérifiez le client, le numéro, la date de validité, le taux et les lignes.");
+      return;
+    }
+    const champs = { numero: numero.trim(), client_id, objet, date, echeance, devise, taux, lignes };
+    const { error } = id ? await supabase.from("proformas").update(champs).eq("id", id)
+      : await supabase.from("proformas").insert(champs);
+    if (error) { setErreur(error.code === "23505" ? "Ce numéro de proforma est déjà utilisé." : error.message); return; }
+    setEdition(null);
+    await charger();
+  };
+
+  const telecharger = async (proforma: Proforma) => {
+    setErreur(""); setTelechargement(proforma.id);
+    try {
+      await telechargerDocument(entreprise, proforma, client(proforma.client_id),
+        { proforma: true, comptes: d.comptesBancaires });
+    } catch (e) { setErreur((e as Error).message); }
+    finally { setTelechargement(null); }
+  };
+
+  return <div className="space-y-5">
+    <Titre action={<Btn disabled={!d.clients.length} variant="primary" onClick={() => { setErreur(""); setEdition(nouvelle()); }}>
+      <Plus size={15} /> Nouvelle proforma
+    </Btn>}>Proformas</Titre>
+    {!d.clients.length && <p className="text-sm text-acier">Créez un client pour établir une proforma.</p>}
+    {erreur && !edition && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
+    <div className="overflow-x-auto rounded-xl bg-white shadow-carte ring-1 ring-ciel-100">
+      <table className="w-full min-w-[610px] text-sm">
+        <thead className="border-b border-ciel-100 text-left text-xs uppercase text-acier">
+          <tr>{["Numéro", "Client", "Validité", "Total", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-ciel-100">
+          {d.proformas.map((f) => <tr key={f.id}>
+            <td className="px-4 py-3 font-mono">{f.numero}</td>
+            <td className="px-4 py-3">{client(f.client_id)?.denomination ?? "—"}</td>
+            <td className="px-4 py-3">{dateFr(f.echeance)}</td>
+            <td className="px-4 py-3 font-medium">{fmt(totalFacture(f), f.devise)} {f.devise}</td>
+            <td className="px-4 py-3">
+              <div className="flex flex-wrap gap-2">
+                <Btn onClick={() => { setErreur(""); setEdition({ ...f, statut: "brouillon",
+                  annulee_motif: null, def_reference: null, def_path: null, def_nom: null }); }}>Modifier</Btn>
+                <Btn disabled={telechargement !== null} onClick={() => telecharger(f)}>Télécharger le PDF</Btn>
+              </div>
+              {!d.comptesBancaires.some((c) => c.devise === f.devise) &&
+                <p className="mt-1 text-xs text-acier">Aucun compte de paiement configuré en {f.devise}.</p>}
+            </td>
+          </tr>)}
+          {!d.proformas.length && <tr><td className="p-5 text-center text-acier" colSpan={5}>Aucune proforma.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+    {edition && <FormFacture f={edition} clients={d.clients} tauxDefaut={d.taux} proforma erreur={erreur}
+      onSave={enregistrer} onClose={() => { setErreur(""); setEdition(null); }} />}
+  </div>;
+}
+
 function FormFacture({
-  f, clients, onSave, onClose,
-}: { f: Facture; clients: Client[]; onSave: (f: Facture) => void; onClose: () => void }) {
+  f, clients, onSave, onClose, proforma = false, erreur, tauxDefaut,
+}: { f: Facture; clients: Client[]; onSave: (f: Facture) => void | Promise<void>; onClose: () => void;
+  proforma?: boolean; erreur?: string; tauxDefaut: number }) {
   const [v, setV] = useState(f);
   const [busy, setBusy] = useState(false);
   const maj = (k: keyof Facture) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -782,14 +892,15 @@ function FormFacture({
     l[i] = { ...l[i], [k]: k === "designation" ? val : Number(val) };
     setV({ ...v, lignes: l });
   };
-  const envoyer = (statut: "brouillon" | "emise") => {
+  const envoyer = async (statut: "brouillon" | "emise") => {
     setBusy(true);
-    onSave({ ...v, statut, taux: v.devise === "CDF" ? 1 : Number(v.taux) });
-    setBusy(false);
+    try { await onSave({ ...v, statut, taux: v.devise === "CDF" ? 1 : Number(v.taux) }); }
+    finally { setBusy(false); }
   };
 
   return (
-    <Modal title={f.id ? `Facture ${f.numero}` : "Nouvelle facture"} onClose={onClose} wide>
+    <Modal title={proforma ? (f.id ? `Proforma ${f.numero}` : "Nouvelle proforma")
+      : f.id ? `Facture ${f.numero}` : "Nouvelle facture"} onClose={() => { if (!busy) onClose(); }} wide>
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Client">
@@ -799,10 +910,10 @@ function FormFacture({
           </Field>
           <Field label="Numéro"><Input value={v.numero} onChange={maj("numero")} /></Field>
           <Field label="Date"><Input type="date" value={v.date} onChange={maj("date")} /></Field>
-          <Field label="Échéance"><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
+          <Field label={proforma ? "Valable jusqu’au" : "Échéance"}><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
           <Field label="Devise">
             <Select value={v.devise} onChange={(e) =>
-              setV({ ...v, devise: e.target.value as Devise, taux: e.target.value === "CDF" ? 1 : v.taux })}>
+              setV({ ...v, devise: e.target.value as Devise, taux: e.target.value === "CDF" ? 1 : v.devise === "CDF" ? tauxDefaut : v.taux })}>
               <option value="USD">USD</option><option value="CDF">CDF</option>
             </Select>
           </Field>
@@ -853,10 +964,13 @@ function FormFacture({
           </div>
         </div>
 
+        {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
         <div className="flex justify-end gap-2 border-t border-ciel-100 pt-4">
-          <Btn onClick={onClose}>Annuler</Btn>
-          <Btn onClick={() => envoyer("brouillon")} disabled={busy}>Garder en brouillon</Btn>
-          <Btn variant="primary" onClick={() => envoyer("emise")} disabled={busy}>Émettre</Btn>
+          <Btn onClick={onClose} disabled={busy}>Annuler</Btn>
+          {!proforma && <Btn onClick={() => envoyer("brouillon")} disabled={busy}>Garder en brouillon</Btn>}
+          <Btn variant="primary" onClick={() => envoyer(proforma ? "brouillon" : "emise")} disabled={busy}>
+            {proforma ? "Enregistrer la proforma" : "Émettre"}
+          </Btn>
         </div>
       </div>
     </Modal>
@@ -1910,107 +2024,147 @@ function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
 
 /* ====================================================================== ADMIN */
 
+type ActionCompte = "identite" | "mot_de_passe" | "role" | "entreprise" | "archiver" | "restaurer" | "supprimer";
+
+const libellesCompte: Record<ActionCompte, string> = {
+  identite: "Modifier",
+  mot_de_passe: "Modifier le mot de passe",
+  role: "Modifier le rôle",
+  entreprise: "Modifier l’entreprise",
+  archiver: "Archiver",
+  restaurer: "Restaurer",
+  supprimer: "Supprimer",
+};
+
+type IdentiteCompte = { full_name: string; email: string; poste: string; telephone: string };
+
+const identiteCompte = (p: Profile): IdentiteCompte => ({
+  full_name: p.full_name, email: p.email, poste: p.poste ?? "", telephone: p.telephone ?? "",
+});
+
+function ChampsIdentite({ valeur, changer }: { valeur: IdentiteCompte; changer: (v: IdentiteCompte) => void }) {
+  return (
+    <>
+      <Field label="Nom complet">
+        <Input required maxLength={120} value={valeur.full_name} onChange={(e) => changer({ ...valeur, full_name: e.target.value })} />
+      </Field>
+      <Field label="Adresse email">
+        <Input required type="email" maxLength={254} value={valeur.email} onChange={(e) => changer({ ...valeur, email: e.target.value })} />
+      </Field>
+      <Field label="Poste">
+        <Input maxLength={120} value={valeur.poste} onChange={(e) => changer({ ...valeur, poste: e.target.value })} />
+      </Field>
+      <Field label="Téléphone">
+        <Input type="tel" maxLength={40} value={valeur.telephone} onChange={(e) => changer({ ...valeur, telephone: e.target.value })} />
+      </Field>
+    </>
+  );
+}
+
 function Admin({ d, profil, charger }: P) {
   const entreprise = useEntreprise();
   const [ouvert, setOuvert] = useState(false);
+  const [action, setAction] = useState<{ cible: Profile; type: ActionCompte } | null>(null);
+  const [archives, setArchives] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const appel = async (method: "POST" | "PATCH", body: object) => {
-    setErr(""); setMsg("");
-    const r = await fetch("/api/admin/users", {
-      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, entreprise }),
-    });
-    const j = await r.json();
-    if (!r.ok) { setErr(j.erreur ?? "Échec"); return false; }
-    await charger();
-    return true;
+  const appel = async (method: "POST" | "PATCH" | "DELETE", body: object) => {
+    setErr(""); setMsg(""); setBusy(true);
+    try {
+      const r = await fetch("/api/admin/users", {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, entreprise }),
+      });
+      const j = await r.json();
+      if (!r.ok) { setErr(j.erreur ?? "L’action a échoué."); return false; }
+      await charger();
+      return true;
+    } catch {
+      setErr("Le serveur est indisponible. Réessayez.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const ouvrirAction = (cible: Profile, type: ActionCompte) => {
+    setErr(""); setMsg(""); setAction({ cible, type });
+  };
+  const affiches = d.profiles.filter((p) => !!p.archive_le === archives);
 
   return (
     <div className="space-y-6">
-      <Titre action={<Btn variant="primary" onClick={() => setOuvert(true)}><Plus size={15} /> Créer un compte</Btn>}>
-        Comptes · {entreprises[entreprise].nom}
+      <Titre action={<Btn variant="primary" disabled={busy} onClick={() => { setErr(""); setOuvert(true); }}><Plus size={15} /> Créer un compte</Btn>}>
+        Utilisateurs · {entreprises[entreprise].nom}
       </Titre>
 
-      <div className="rounded-lg border border-ciel-300 bg-ciel-50 px-4 py-3 text-xs text-acier">
-        <p><strong className="text-navy-900">admin</strong> — tout, y compris la gestion des comptes.</p>
-        <p><strong className="text-navy-900">finance</strong> — factures, encaissements, dépenses, salaires.</p>
-        <p><strong className="text-navy-900">membre</strong> — clients, contrats, projets, courrier et ses propres dépenses.</p>
+      <div className="flex flex-wrap gap-2" aria-label="État des comptes">
+        <Btn variant={!archives ? "primary" : "ghost"} onClick={() => setArchives(false)}>Comptes</Btn>
+        <Btn variant={archives ? "primary" : "ghost"} onClick={() => setArchives(true)}>Archives</Btn>
       </div>
-
-      {err && <p className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}
-      {msg && <p className="rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{msg}</p>}
+      {err && !action && !ouvert && <p role="alert" className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}
+      {msg && <p role="status" className="rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{msg}</p>}
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-carte ring-1 ring-ciel-100">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="w-full min-w-[790px] text-sm">
           <thead className="border-b border-ciel-100 text-left text-xs uppercase tracking-wide text-acier">
             <tr>
-              {["Nom", "Adresse email", "Rôle", "Entreprise", "État"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
-              <th className="px-4 py-3" />
+              {["Nom", "Adresse email", "Rôle", "Entreprise", "État", "Actions"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-ciel-100">
-            {d.profiles.map((p) => (
-              <tr key={p.id} className="hover:bg-ciel-50">
-                <td className="px-4 py-3">
-                  {p.full_name}
-                  {p.id === profil.id && <span className="ml-2 text-xs text-acier">(vous)</span>}
-                  {p.poste && <p className="text-xs text-acier">{p.poste}</p>}
-                </td>
-                <td className="px-4 py-3 font-mono text-xs">{p.email}</td>
-                <td className="px-4 py-3">
-                  <select
-                    value={p.role} disabled={p.id === profil.id}
-                    onChange={(e) => appel("PATCH", { id: p.id, role: e.target.value as Role })}
-                    className="rounded border border-ciel-300 px-2 py-1 text-xs disabled:bg-ciel-50 disabled:text-acier"
-                  >
-                    {["admin", "finance", "membre"].map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  {profil.super_admin && !p.super_admin ? (
-                    <select aria-label={`Entreprise de ${p.full_name}`} value={p.entreprise}
-                      onChange={(e) => appel("PATCH", { id: p.id, nouvelleEntreprise: e.target.value })}
-                      className="rounded border border-ciel-300 px-2 py-1 text-xs">
-                      {Object.entries(entreprises).map(([id, fiche]) => <option key={id} value={id}>{fiche.nom}</option>)}
-                    </select>
-                  ) : p.super_admin ? "Les deux" : entreprises[p.entreprise].nom}
-                </td>
-                <td className="px-4 py-3">
-                  <Tag tone={p.is_active ? "ok" : "muted"}>{p.is_active ? "Actif" : "Désactivé"}</Tag>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  {p.id !== profil.id && (
-                    <div className="flex justify-end gap-2">
-                      <button
-                        onClick={async () => {
-                          const mdp = prompt(`Nouveau mot de passe pour ${p.email} (10 caractères minimum)`);
-                          if (mdp && await appel("PATCH", { id: p.id, password: mdp }))
-                            setMsg(`Mot de passe changé. Transmettez-le à ${p.full_name} de vive voix.`);
-                        }}
-                        className="text-xs text-acier underline hover:text-navy-900"
-                      >
-                        Mot de passe
-                      </button>
-                      <button
-                        onClick={() => appel("PATCH", { id: p.id, is_active: !p.is_active })}
-                        className={`text-xs underline ${p.is_active ? "text-red-600" : "text-emerald-600"}`}
-                      >
-                        {p.is_active ? "Désactiver" : "Réactiver"}
-                      </button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {affiches.map((p) => {
+              const gerable = p.id !== profil.id && !p.super_admin && (!p.acces_deux || profil.super_admin);
+              const actions: ActionCompte[] = archives
+                ? ["restaurer", "supprimer"]
+                : ["identite", "mot_de_passe", "role",
+                    ...(profil.super_admin ? ["entreprise" as const] : []),
+                    p.is_active ? "archiver" : "restaurer", "supprimer"];
+              return (
+                <tr key={p.id} className="hover:bg-ciel-50">
+                  <td className="px-4 py-3">
+                    {p.full_name}
+                    {p.id === profil.id && <span className="ml-2 text-xs text-acier">(vous)</span>}
+                    {p.poste && <p className="text-xs text-acier">{p.poste}</p>}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs">{p.email}</td>
+                  <td className="px-4 py-3">{p.super_admin ? "Super admin" : p.role}</td>
+                  <td className="px-4 py-3">{p.super_admin || p.acces_deux ? "Les deux" : entreprises[p.entreprise].nom}</td>
+                  <td className="px-4 py-3">
+                    <Tag tone={p.is_active ? "ok" : "muted"}>{p.archive_le ? "Archivé" : p.is_active ? "Actif" : "Désactivé"}</Tag>
+                  </td>
+                  <td className="px-4 py-3">
+                    {gerable && <div className="flex max-w-md flex-wrap gap-1">
+                      {actions.map((type) => (
+                        <Btn key={type} variant={type === "supprimer" ? "danger" : "ghost"}
+                          className="!px-2 !py-1 !text-xs" disabled={busy} onClick={() => ouvrirAction(p, type)}>{libellesCompte[type]}</Btn>
+                      ))}
+                    </div>}
+                  </td>
+                </tr>
+              );
+            })}
+            {!affiches.length && <tr><td colSpan={6} className="p-5 text-center text-acier">{archives ? "Aucun compte archivé." : "Aucun compte."}</td></tr>}
           </tbody>
         </table>
       </div>
 
+      {action && <FormActionCompte
+        key={`${action.cible.id}/${action.type}`} {...action} busy={busy} erreur={err}
+        onClose={() => { if (!busy) { setAction(null); setErr(""); } }}
+        onSave={async (champs) => {
+          const type = action.type;
+          if (await appel(type === "supprimer" ? "DELETE" : "PATCH", { id: action.cible.id, action: type, ...champs })) {
+            setAction(null);
+            setMsg(type === "supprimer" ? "Compte supprimé." : type === "archiver" ? "Compte archivé." : type === "restaurer" ? "Compte restauré." : "Compte mis à jour.");
+          }
+        }}
+      />}
+
       {ouvert && (
-        <FormCompte
-          onClose={() => setOuvert(false)}
+        <FormCompte erreur={err} busy={busy}
+          onClose={() => { if (!busy) { setOuvert(false); setErr(""); } }}
           onSave={async (v) => {
             if (await appel("POST", v)) {
               setOuvert(false);
@@ -2023,28 +2177,80 @@ function Admin({ d, profil, charger }: P) {
   );
 }
 
-function FormCompte({
-  onSave, onClose,
-}: { onSave: (v: { email: string; full_name: string; poste: string; role: Role; password: string }) => void; onClose: () => void }) {
-  const genere = () =>
-    Array.from(crypto.getRandomValues(new Uint8Array(9)))
-      .map((b) => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 55]).join("") + "!7";
+function FormActionCompte({ cible, type, busy, erreur, onClose, onSave }: {
+  cible: Profile; type: ActionCompte; busy: boolean; erreur: string;
+  onClose: () => void; onSave: (v: object) => void;
+}) {
+  const [identite, setIdentite] = useState(() => identiteCompte(cible));
+  const [role, setRole] = useState(cible.role);
+  const [affectation, setAffectation] = useState(cible.acces_deux ? "les_deux" : cible.entreprise);
+  const [password, setPassword] = useState("");
+  const [confirme, setConfirme] = useState("");
+  const [validation, setValidation] = useState("");
 
-  const [v, setV] = useState({ email: "", full_name: "", poste: "", role: "membre" as Role, password: genere() });
+  return (
+    <Modal title={`${libellesCompte[type]} · ${cible.full_name}`} onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        setValidation("");
+        if (type === "mot_de_passe" && password !== confirme) {
+          setValidation("Les mots de passe doivent correspondre.");
+          return;
+        }
+        const donnees = type === "identite" ? identite : type === "role" ? { role }
+          : type === "entreprise" ? { affectation } : type === "mot_de_passe" ? { password } : {};
+        onSave(donnees);
+      }}>
+        {type === "identite" && <ChampsIdentite valeur={identite} changer={setIdentite} />}
+        {type === "role" && <Field label="Rôle">
+          <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="membre">Membre</option><option value="finance">Finance</option><option value="admin">Admin</option>
+          </Select>
+        </Field>}
+        {type === "entreprise" && <Field label="Entreprises accessibles" hint="Le rôle s’applique à chaque entreprise attribuée.">
+          <Select value={affectation} onChange={(e) => setAffectation(e.target.value)}>
+            <option value="aksantic">Aksantic Tech</option><option value="imara">Imara Invest</option><option value="les_deux">Les deux entreprises</option>
+          </Select>
+        </Field>}
+        {type === "mot_de_passe" && <>
+          <Field label="Nouveau mot de passe" hint="10 caractères minimum.">
+            <Input required type="password" minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Field label="Confirmer le mot de passe">
+            <Input required type="password" minLength={10} autoComplete="new-password" value={confirme} onChange={(e) => setConfirme(e.target.value)} />
+          </Field>
+        </>}
+        {type === "archiver" && <p className="text-sm text-acier">L’accès sera coupé. Vous pourrez réactiver le compte depuis Archives.</p>}
+        {type === "restaurer" && <p className="text-sm text-acier">Le compte retrouvera l’accès aux entreprises qui lui sont attribuées.</p>}
+        {type === "supprimer" && <p className="text-sm text-red-700">L’identifiant de connexion sera supprimé définitivement. Les opérations commerciales seront conservées.</p>}
+        {(validation || erreur) && <p role="alert" className="text-sm text-red-700">{validation || erreur}</p>}
+        <div className="flex justify-end gap-2 border-t border-ciel-100 pt-4">
+          <Btn onClick={onClose} disabled={busy}>Annuler</Btn>
+          <Btn type="submit" disabled={busy} variant={type === "supprimer" ? "danger" : "primary"}>
+            {["archiver", "restaurer", "supprimer"].includes(type) ? libellesCompte[type] : "Enregistrer"}
+          </Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function FormCompte({
+  onSave, onClose, erreur, busy,
+}: { onSave: (v: IdentiteCompte & { role: Role; password: string }) => void; onClose: () => void; erreur: string; busy: boolean }) {
+  const genere = () => {
+    const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => alphabet[b % alphabet.length]).join("") + "!7";
+  };
+  const [v, setV] = useState(() => ({
+    email: "", full_name: "", poste: "", telephone: "", role: "membre" as Role, password: genere(),
+  }));
 
   return (
     <Modal title="Créer un compte" onClose={onClose}>
       <div className="space-y-4">
-        <Field label="Adresse email" hint="L'adresse réelle : c'est l'identifiant de connexion.">
-          <Input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })}
-            placeholder="prenom@aksantictech.com" />
-        </Field>
-        <Field label="Nom complet">
-          <Input value={v.full_name} onChange={(e) => setV({ ...v, full_name: e.target.value })} />
-        </Field>
-        <Field label="Poste">
-          <Input value={v.poste} onChange={(e) => setV({ ...v, poste: e.target.value })} placeholder="Data Analyst" />
-        </Field>
+        <ChampsIdentite valeur={v} changer={(valeur) => setV({ ...v, ...valeur })} />
         <Field label="Rôle">
           <Select value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role })}>
             <option value="membre">membre</option>
@@ -2058,9 +2264,10 @@ function FormCompte({
             <Btn onClick={() => setV({ ...v, password: genere() })}>Regénérer</Btn>
           </div>
         </Field>
+        {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
         <div className="flex justify-end gap-2 border-t border-ciel-100 pt-4">
           <Btn onClick={onClose}>Annuler</Btn>
-          <Btn variant="primary" onClick={() => onSave(v)}>Créer le compte</Btn>
+          <Btn variant="primary" disabled={busy} onClick={() => onSave(v)}>Créer le compte</Btn>
         </div>
       </div>
     </Modal>
@@ -2071,7 +2278,32 @@ function FormCompte({
 
 /* ================================================================ MON COMPTE */
 
-function MonCompte({ profil, supabase }: P) {
+function MonCompte({ profil, supabase, charger }: P) {
+  const [identite, setIdentite] = useState<IdentiteCompte | null>(null);
+  const [erreurIdentite, setErreurIdentite] = useState("");
+  const [identiteEnCours, setIdentiteEnCours] = useState(false);
+  const [confirmationIdentite, setConfirmationIdentite] = useState("");
+  const modifierIdentite = async (valeur: IdentiteCompte) => {
+    setIdentiteEnCours(true); setErreurIdentite(""); setConfirmationIdentite("");
+    const email = valeur.email.trim().toLowerCase();
+    const demandeEmail = email !== profil.email;
+    try {
+      const { data, error } = await supabase.auth.updateUser({
+        ...(demandeEmail ? { email } : {}),
+        data: { full_name: valeur.full_name.trim(), poste: valeur.poste.trim(), telephone: valeur.telephone.trim() },
+      });
+      if (error) { setErreurIdentite(error.message); return; }
+      await charger();
+      setIdentite(null);
+      setConfirmationIdentite(demandeEmail && data.user?.email !== email
+        ? "Profil enregistré. Confirmez le changement d’adresse par email."
+        : "Profil enregistré.");
+    } catch {
+      setErreurIdentite("Le serveur est indisponible. Réessayez.");
+    } finally {
+      setIdentiteEnCours(false);
+    }
+  };
   const [mdp, setMdp] = useState("");
   const [confirme, setConfirme] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2101,18 +2333,34 @@ function MonCompte({ profil, supabase }: P) {
 
   return (
     <div className="max-w-lg space-y-6">
-      <Titre>Mon compte</Titre>
+      <Titre action={<Btn onClick={() => { setErreurIdentite(""); setIdentite(identiteCompte(profil)); }}>
+        Modifier le profil
+      </Btn>}>Mon compte</Titre>
+      {confirmationIdentite && <p role="status" className="rounded bg-emerald-50 p-3 text-sm text-emerald-800">{confirmationIdentite}</p>}
+      {identite && <Modal title="Modifier le profil" onClose={() => { if (!identiteEnCours) setIdentite(null); }}>
+        <form className="space-y-4" onSubmit={(e) => {
+          e.preventDefault();
+          if (!identite.full_name.trim()) { setErreurIdentite("Renseignez votre nom."); return; }
+          if (!identiteEnCours) modifierIdentite(identite);
+        }}>
+          <ChampsIdentite valeur={identite} changer={setIdentite} />
+          {erreurIdentite && <p role="alert" className="text-sm text-red-700">{erreurIdentite}</p>}
+          <div className="flex justify-end gap-2">
+            <Btn onClick={() => setIdentite(null)} disabled={identiteEnCours}>Annuler</Btn>
+            <Btn type="submit" variant="primary" disabled={identiteEnCours}>Enregistrer</Btn>
+          </div>
+        </form>
+      </Modal>}
 
       <section className="rounded-xl bg-white p-5 shadow-carte ring-1 ring-ciel-100">
         <h2 className="text-sm font-semibold">Identité</h2>
         <dl className="mt-3 space-y-2 text-sm">
           <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Nom</dt><dd>{profil.full_name}</dd></div>
           <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Email</dt><dd className="font-mono text-xs">{profil.email}</dd></div>
-          <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Rôle</dt><dd><Tag>{profil.role}</Tag></dd></div>
+          <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Poste</dt><dd>{profil.poste || "—"}</dd></div>
+          <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Téléphone</dt><dd>{profil.telephone || "—"}</dd></div>
+          <div className="flex gap-4"><dt className="w-28 shrink-0 text-acier">Rôle</dt><dd><Tag>{profil.super_admin ? "Super admin" : profil.role}</Tag></dd></div>
         </dl>
-        <p className="mt-3 text-xs text-ciel-300">
-          Le nom, l'email et le rôle sont gérés par un administrateur. Vous pouvez changer votre mot de passe ci-dessous.
-        </p>
       </section>
 
       <section className="rounded-xl bg-white p-5 shadow-carte ring-1 ring-ciel-100">
