@@ -1,7 +1,12 @@
 import type { Entreprise } from "./entreprises";
 
 export type Role = "admin" | "finance" | "membre";
-export type Devise = "USD" | "CDF";
+export const devises = [
+  { code: "CDF", libelle: "FC (CDF)" },
+  { code: "EUR", libelle: "Euro (EUR)" },
+  { code: "USD", libelle: "Dollar américain (USD)" },
+] as const;
+export type Devise = typeof devises[number]["code"];
 
 export interface Profile {
   id: string; email: string; full_name: string; poste: string | null;

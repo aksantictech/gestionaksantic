@@ -4,6 +4,7 @@ import { ImaraLogo, useEntreprise } from "./entreprise";
 import { entreprises } from "@/lib/entreprises";
 import { AksanticLogo } from "./logo";
 import { fmt, dateFr, toCdf, totalFacture, payeCdf, resteCdf, montantEnLettres } from "@/lib/money";
+import { typesMarque, type Marques } from "@/lib/marques-documents";
 import type { Client, Facture, Paiement } from "@/lib/types";
 
 /**
@@ -20,8 +21,8 @@ import type { Client, Facture, Paiement } from "@/lib/types";
  */
 
 export function FacturePapier({
-  f, client, paiements,
-}: { f: Facture; client: Client | undefined; paiements: Paiement[] }) {
+  f, client, paiements, marques = {},
+}: { f: Facture; client: Client | undefined; paiements: Paiement[]; marques?: Marques }) {
   const entreprise = useEntreprise();
   const SOCIETE = entreprises[entreprise];
   const coordonnees = [SOCIETE.tel, SOCIETE.email, SOCIETE.site].filter(Boolean).join(" · ");
@@ -75,10 +76,10 @@ export function FacturePapier({
           <dl className="mt-3 space-y-1 text-[11px]">
             <div className="flex justify-between"><dt className="text-acier">Date d'émission</dt><dd className="font-medium">{dateFr(f.date)}</dd></div>
             <div className="flex justify-between"><dt className="text-acier">Échéance</dt><dd className="font-medium">{dateFr(f.echeance)}</dd></div>
-            {f.devise === "USD" && (
+            {f.devise !== "CDF" && (
               <div className="flex justify-between">
                 <dt className="text-acier">Taux appliqué</dt>
-                <dd className="font-mono">1 USD = {fmt(f.taux)} FC</dd>
+                <dd className="font-mono">1 {f.devise} = {fmt(f.taux)} FC</dd>
               </div>
             )}
           </dl>
@@ -126,7 +127,7 @@ export function FacturePapier({
             </span>
           </div>
 
-          {f.devise === "USD" && (
+          {f.devise !== "CDF" && (
             <div className="mt-1 flex items-baseline justify-between text-xs text-acier">
               <span>Contre-valeur</span>
               <span className="font-mono tabular-nums">{fmt(totalCdf)} FC</span>
@@ -177,6 +178,12 @@ export function FacturePapier({
       )}
 
       {/* ------------------------------------------------------------- pied */}
+      {Object.keys(marques).length > 0 && <section className="saut-evite mt-8 flex justify-end gap-8">
+        {typesMarque.map(({ id, nom }) => marques[id] && <figure key={id} className="w-36">
+          <figcaption className="mb-1 text-[10px] font-semibold text-acier">{nom}</figcaption>
+          <img src={marques[id]} alt={nom} className="h-16 max-w-full object-contain object-left" />
+        </figure>)}
+      </section>}
       <footer className="saut-evite mt-10 border-t border-ciel-100 pt-4">
         <div className="flex items-end justify-between gap-8">
           <p className="max-w-[60%] text-[9px] leading-relaxed text-acier">
@@ -185,7 +192,7 @@ export function FacturePapier({
             {SOCIETE.siege}, {SOCIETE.ville}{coordonnees && ` · ${coordonnees}`}
           </p>
           <div className="text-center">
-            <div className="h-14 w-40 border-b border-navy-900" />
+            {!marques.signature && <div className="h-14 w-40 border-b border-navy-900" />}
             <p className="mt-1 text-[9px] uppercase tracking-widest text-acier">Pour {SOCIETE.nom}</p>
           </div>
         </div>

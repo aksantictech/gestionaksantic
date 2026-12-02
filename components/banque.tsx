@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { devises, type Devise } from "@/lib/types";
 import type { CompteBancaire } from "@/lib/documents-commerciaux";
 import { Btn, Field, Input, Select } from "./ui";
 
@@ -52,8 +53,8 @@ export function CoordonneesBancaires({ comptes, modifiable, enregistrer }: {
               value={c[champ] ?? ""} onChange={(e) => mettreAJour(i, { [champ]: e.target.value })} />
           </Field>)}
           <Field label="Devise">
-            <Select value={c.devise} onChange={(e) => mettreAJour(i, { devise: e.target.value === "CDF" ? "CDF" : "USD" })}>
-              <option value="USD">USD</option><option value="CDF">CDF</option>
+            <Select value={c.devise} onChange={(e) => mettreAJour(i, { devise: e.target.value as Devise })}>
+              {devises.map(({code, libelle}) => <option key={code} value={code}>{libelle}</option>)}
             </Select>
           </Field>
         </div>
@@ -65,7 +66,7 @@ export function CoordonneesBancaires({ comptes, modifiable, enregistrer }: {
       {modifiable && <div className="flex flex-wrap gap-2">
         <Btn disabled={busy} onClick={() => setListe((v) => [...v, {
           id: crypto.randomUUID(), banque: "", agence: "", titulaire: "",
-          devise: "USD", compte: "", rib: "", iban: "", swift: "",
+          devise: "CDF", compte: "", rib: "", iban: "", swift: "",
         }])}>Ajouter un compte</Btn>
         <Btn variant="primary" type="submit" disabled={busy}>Enregistrer</Btn>
       </div>}

@@ -46,9 +46,9 @@ Sur une base Supabase existante au niveau de la migration 005, appliquer
 `supabase/migration-006.sql` avant de déployer le nouveau code. Cette migration
 attribue les données et comptes existants à Aksantic Tech. Promouvoir ensuite
 le compte du propriétaire avec la requête ci-dessus. Pour une base neuve,
-exécuter `schema.sql` puis les migrations 002 à 008 dans l’ordre.
+exécuter `schema.sql` puis les migrations 002 à 010 dans l’ordre.
 Sur une installation au niveau 006, appliquer `supabase/migration-007.sql`
-puis `supabase/migration-008.sql` avant la mise à jour de l’application.
+et toutes les migrations jusqu’à `supabase/migration-010.sql` dans l’ordre.
 
 Sur l’hébergeur, configurer les trois variables Supabase pour la base cible.
 Définir `NEXT_PUBLIC_IMARA_NIF` après vérification du NIF officiel d’Imara.
@@ -69,6 +69,17 @@ sa devise et sa date de validité. Le téléchargement PDF intègre le logo de
 l’entreprise. Dans **Paramètres → Coordonnées bancaires**, l’administrateur
 configure les comptes de la société. Le PDF de proforma reprend uniquement
 les comptes de la devise du document.
+
+Les factures et proformas utilisent le FC (CDF) par défaut. L’euro et le dollar
+sont disponibles dans le champ **Devise**. Dans **Paramètres → Admin**,
+l’administrateur peut saisir les taux proposés en FC pour un EUR ou un USD.
+Le taux enregistré est propre au document ou à l’encaissement.
+
+Dans **Paramètres → Signature et cachet**, le super administrateur dépose,
+remplace ou retire les images PNG/JPEG de l’entreprise affichée. Elles sont
+ajoutées à l’aperçu imprimable des factures émises et aux PDF de gestion des
+factures émises et des proformas. Les modèles DEMO et les PDF du DEF gardent
+leur contenu d’origine.
 
 ### Démonstration locale
 

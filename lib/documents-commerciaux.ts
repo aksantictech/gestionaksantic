@@ -1,3 +1,4 @@
+import { chargerMarques, reserveAuxDocumentsReels, typesMarque, type Marques } from "./marques-documents";
 import { entreprises, type Entreprise } from "./entreprises";
 import { dateFr, fmt, payeCdf, toCdf, totalFacture } from "./money";
 import type { Client, Devise, Facture, Paiement } from "./types";
@@ -23,6 +24,7 @@ const montant = (n: number, devise: Devise) =>
 export async function telechargerDocument(
   entreprise: Entreprise, document: Proforma, client: Client | undefined,
   options: { proforma: true; comptes: CompteBancaire[] } | { proforma: false; paiements: Paiement[]; statut: Facture["statut"] },
+  marquesDisponibles?: Marques,
 ) {
   const logo = entreprise === "imara" ? "/imara-invest.png" : logoAksantic.src;
   const [{ jsPDF }, reponse] = await Promise.all([import("jspdf"), fetch(logo)]);
@@ -106,6 +108,12 @@ export async function telechargerDocument(
   pdf.text("Total", 139, y, { align: "right" });
   pdf.text(montant(total, document.devise), 192, y, { align: "right" });
   y += 13;
+  if (document.devise !== "CDF") {
+    bloc("Contre-valeur", [
+      `1 ${document.devise} = ${montant(document.taux, "CDF")}`,
+      montant(toCdf(total, document.devise, document.taux), "CDF"),
+    ]);
+  }
 
   if (options.proforma) {
     for (const compte of options.comptes.filter((c) => c.devise === document.devise)) {
@@ -124,6 +132,19 @@ export async function telechargerDocument(
       `Réglé : ${montant(paye, "CDF")}`,
       `Reste dû : ${montant(Math.max(0, toCdf(total, document.devise, document.taux) - paye), "CDF")}`,
     ]);
+  }
+  if (reserveAuxDocumentsReels(document.numero) && (options.proforma || options.statut === "emise")) {
+    const marques = marquesDisponibles ?? await chargerMarques(entreprise);
+    const presentes = typesMarque.filter(({ id }) => marques[id]);
+    if (presentes.length) espace(33);
+    presentes.forEach(({ id, nom }, index) => {
+      const image = marques[id]!;
+      const { width, height } = pdf.getImageProperties(image);
+      const echelle = Math.min(42 / width, 22 / height);
+      const x = 102 + index * 47;
+      pdf.setFont("helvetica", "bold").setFontSize(9).setTextColor(couleur).text(nom, x, y);
+      pdf.addImage(image, image.startsWith("data:image/jpeg") ? "JPEG" : "PNG", x, y + 3, width * echelle, height * echelle);
+    });
   }
   pdf.save(`${document.numero.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.pdf`);
 }

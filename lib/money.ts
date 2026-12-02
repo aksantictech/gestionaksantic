@@ -34,10 +34,10 @@ export function depenseARembourser(x: Depense): number {
     ? toCdf(x.montant, x.devise, x.taux) : 0;
 }
 
-export const fmt = (n: number, devise: Devise | "CDF" = "CDF") =>
+export const fmt = (n: number, devise: Devise = "CDF") =>
   new Intl.NumberFormat("fr-FR", {
-    minimumFractionDigits: devise === "USD" ? 2 : 0,
-    maximumFractionDigits: devise === "USD" ? 2 : 0,
+    minimumFractionDigits: devise === "CDF" ? 0 : 2,
+    maximumFractionDigits: devise === "CDF" ? 0 : 2,
   }).format(Number(n) || 0);
 
 export const dateFr = (d?: string | null) =>
@@ -112,8 +112,9 @@ function centaines(n: number, suivi = false): string {
 
 /** « Deux mille six cent cinquante dollars américains ». */
 export function montantEnLettres(n: number, devise: Devise): string {
-  const entier = Math.floor(Math.abs(n));
-  const cents = Math.round((Math.abs(n) - entier) * 100);
+  const totalCentimes = Math.round(Math.abs(n) * 100);
+  const entier = Math.floor(totalCentimes / 100);
+  const cents = totalCentimes % 100;
 
   const dire = (x: number): string => {
     if (x === 0) return "zéro";
@@ -140,7 +141,9 @@ export function montantEnLettres(n: number, devise: Devise): string {
     return parts.join(" ");
   };
 
-  const nom = devise === "USD" ? "dollars américains" : "francs congolais";
+  const nom = devise === "EUR" ? (entier === 1 ? "euro" : "euros")
+    : devise === "USD" ? (entier === 1 ? "dollar américain" : "dollars américains")
+      : entier === 1 ? "franc congolais" : "francs congolais";
   const sub = devise === "USD" ? "cents" : "centimes";
   const t = `${dire(entier)} ${nom}`;
   return (cents > 0 ? `${t} et ${dire(cents)} ${sub}` : t).replace(/^./, (c) => c.toUpperCase());

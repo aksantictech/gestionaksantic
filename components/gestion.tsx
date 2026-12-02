@@ -1,5 +1,7 @@
 "use client";
 
+import { devises } from "@/lib/types";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -23,6 +25,8 @@ import type {
 import type { Data, P } from "./shared";
 import { Tag, Btn, Input, Select, Field, Modal, Empty, Money, inputCls, champCls } from "./ui";
 import { FacturePapier } from "./facture-papier";
+import { SignatureCachet } from "./signature-cachet";
+import { chargerMarques, reserveAuxDocumentsReels, type Marques } from "@/lib/marques-documents";
 import { CoordonneesBancaires } from "./banque";
 import { telechargerDocument, type CompteBancaire, type Proforma } from "@/lib/documents-commerciaux";
 import { AksanticLogo, AksanticMark } from "./logo";
@@ -64,7 +68,7 @@ function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
   const peutVoirArgent = peutEcrire;
 
   const charger = useCallback(async () => {
-    const [cl, fa, pa, de, em, co, pr, le, hi, bu, pf, tx, pro, banque] = await Promise.all([
+    const [cl, fa, pa, de, em, co, pr, le, hi, bu, pf, tx, pro, banque, eur] = await Promise.all([
       supabase.from("clients").select("*").order("denomination"),
       supabase.from("factures").select("*").order("date", { ascending: false }),
       supabase.from("paiements").select("*"),
@@ -79,6 +83,7 @@ function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
       supabase.from("parametres").select("valeur").eq("cle", "taux_usd_cdf").maybeSingle(),
       supabase.from("proformas").select("*").order("date", { ascending: false }).order("numero", { ascending: false }),
       supabase.from("parametres").select("valeur").eq("cle", "banque").maybeSingle(),
+      supabase.from("parametres").select("valeur").eq("cle", "taux_eur_cdf").maybeSingle(),
     ]);
 
     // Un écran vide sans explication, c'est le pire des deux mondes : on croit
@@ -103,7 +108,7 @@ function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
       clients: cl.data ?? [], factures: fa.data ?? [], paiements: pa.data ?? [],
       depenses: de.data ?? [], employes: em.data ?? [], contrats: co.data ?? [],
       projets: pr.data ?? [], lettres: le.data ?? [], historique: hi.data ?? [],
-      profiles: pf.data ?? [], budgets: bu.data ?? [], taux: Number(tx.data?.valeur ?? 2900),
+      profiles: pf.data ?? [], budgets: bu.data ?? [], taux: Number(tx.data?.valeur ?? 2900), tauxEur: Number(eur.data?.valeur ?? 0),
     });
   }, [supabase]);
 
@@ -159,6 +164,7 @@ function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
       id: "parametres", label: profil.role === "admin" ? "Admin" : "Entreprise et taux", icon: ShieldCheck,
     }] : []),
     ...(peutVoirArgent ? [{ id: "banque", label: "Coordonnées bancaires", icon: Wallet }] : []),
+    ...(profil.super_admin ? [{ id: "signature_cachet", label: "Signature et cachet", icon: ShieldCheck }] : []),
     { id: "compte", label: "Mon compte", icon: Settings },
   ];
   const dansParametres = sousMenus.some((item) => item.id === vue);
@@ -269,6 +275,7 @@ function EspaceGestion({ profil: profilInitial }: { profil: Profile }) {
           {vue === "equipe" && <Equipe {...props} />}
           {vue === "projets" && <Projets {...props} />}
           {peutVoirArgent && vue === "parametres" && <Parametres {...props} />}
+          {profil.super_admin && vue === "signature_cachet" && <SignatureCachet entreprise={entreprise} />}
           {vue === "compte" && <MonCompte {...props} />}
           {profil.role === "admin" && vue === "utilisateurs" && <Admin {...props} />}
         </main>
@@ -448,7 +455,7 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
   const vide = (): Facture => ({
     id: "", numero: numero(), client_id: d.clients[0]?.id ?? "", objet: "",
     date: today(), echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-    devise: "USD", taux: d.taux, lignes: [{ designation: "", qte: 1, pu: 0 }],
+    devise: "CDF", taux: 1, lignes: [{ designation: "", qte: 1, pu: 0 }],
     statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
   });
 
@@ -611,11 +618,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
 
       {erreurPdf && <p role="alert" className="text-sm text-red-700">{erreurPdf}</p>}
 
-      {edit && <FormFacture f={edit} clients={d.clients} tauxDefaut={d.taux} onSave={enregistrer} onClose={() => setEdit(null)} />}
+      {edit && <FormFacture f={edit} clients={d.clients} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} onSave={enregistrer} onClose={() => setEdit(null)} />}
 
       {payer && (
         <FormPaiement
-          f={payer} taux={d.taux} reste={Math.max(0, resteCdf(payer, paiementsDe(payer.id)))}
+          f={payer} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} reste={Math.max(0, resteCdf(payer, paiementsDe(payer.id)))}
           onClose={() => setPayer(null)}
           onSave={async (p) => {
             if (await ecrire(supabase.from("paiements").insert({ ...p, facture_id: payer.id }))) setPayer(null);
@@ -687,10 +694,22 @@ function VueImpression({
   const entreprise = useEntreprise();
   const [erreur, setErreur] = useState("");
   const [telechargement, setTelechargement] = useState(false);
+  const aSigner = f.statut === "emise" && reserveAuxDocumentsReels(f.numero);
+  const [marques, setMarques] = useState<Marques | null>(aSigner ? null : {});
+  const [erreurMarques, setErreurMarques] = useState("");
+  useEffect(() => {
+    if (!aSigner) return;
+    let actif = true;
+    chargerMarques(entreprise).then(
+      (v) => { if (actif) setMarques(v); },
+      (e: Error) => { if (actif) setErreurMarques(e.message); },
+    );
+    return () => { actif = false; };
+  }, [aSigner, entreprise]);
   const pdf = async () => {
     setErreur(""); setTelechargement(true);
     try {
-      await telechargerDocument(entreprise, f, client, { proforma: false, paiements, statut: f.statut });
+      await telechargerDocument(entreprise, f, client, { proforma: false, paiements, statut: f.statut }, marques ?? undefined);
     } catch (e) { setErreur((e as Error).message); }
     finally { setTelechargement(false); }
   };
@@ -706,14 +725,14 @@ function VueImpression({
         <p className="text-sm font-medium text-white">Facture {f.numero}</p>
         <div className="flex gap-2">
           <Btn onClick={onClose}>Fermer</Btn>
-          <Btn onClick={() => window.print()} title="Imprimer"><Printer size={15} /> Imprimer</Btn>
+          <Btn disabled={marques === null} onClick={() => window.print()} title="Imprimer"><Printer size={15} /> Imprimer</Btn>
           <Btn variant="primary" disabled={telechargement} onClick={pdf}>Télécharger le PDF</Btn>
         </div>
       </div>
 
-      {erreur && <p role="alert" className="rien-a-imprimer mx-auto mb-3 max-w-[210mm] rounded bg-red-50 p-3 text-red-700">{erreur}</p>}
+      {(erreur || erreurMarques) && <p role="alert" className="rien-a-imprimer mx-auto mb-3 max-w-[210mm] rounded bg-red-50 p-3 text-red-700">{erreur || erreurMarques}</p>}
       <div className="mx-auto max-w-[210mm] rounded-xl bg-white shadow-2xl">
-        <FacturePapier f={f} client={client} paiements={paiements} />
+        <FacturePapier f={f} client={client} paiements={paiements} marques={marques ?? {}} />
       </div>
 
       <p className="rien-a-imprimer mx-auto mt-4 max-w-[210mm] text-center text-xs text-ciel-300">
@@ -807,11 +826,10 @@ function Proformas({ d, supabase, charger }: P) {
     const prefixe = `PRO/${date.slice(0, 4)}/`;
     const prochain = Math.max(0, ...d.proformas.map((p) => p.numero.startsWith(prefixe)
       ? Number(p.numero.slice(prefixe.length)) || 0 : 0)) + 1;
-    const devise = d.comptesBancaires[0]?.devise ?? "USD";
     return {
       id: "", numero: prefixe + String(prochain).padStart(4, "0"), client_id: d.clients[0]?.id ?? "",
       objet: "", date, echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-      devise, taux: devise === "CDF" ? 1 : d.taux, lignes: [{ designation: "", qte: 1, pu: 0 }],
+      devise: "CDF", taux: 1, lignes: [{ designation: "", qte: 1, pu: 0 }],
       statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
     };
   };
@@ -874,7 +892,7 @@ function Proformas({ d, supabase, charger }: P) {
         </tbody>
       </table>
     </div>
-    {edition && <FormFacture f={edition} clients={d.clients} tauxDefaut={d.taux} proforma erreur={erreur}
+    {edition && <FormFacture f={edition} clients={d.clients} tauxDefaut={{ CDF: 1, EUR: d.tauxEur, USD: d.taux }} proforma erreur={erreur}
       onSave={enregistrer} onClose={() => { setErreur(""); setEdition(null); }} />}
   </div>;
 }
@@ -882,9 +900,10 @@ function Proformas({ d, supabase, charger }: P) {
 function FormFacture({
   f, clients, onSave, onClose, proforma = false, erreur, tauxDefaut,
 }: { f: Facture; clients: Client[]; onSave: (f: Facture) => void | Promise<void>; onClose: () => void;
-  proforma?: boolean; erreur?: string; tauxDefaut: number }) {
+  proforma?: boolean; erreur?: string; tauxDefaut: Record<Devise, number> }) {
   const [v, setV] = useState(f);
   const [busy, setBusy] = useState(false);
+  const [erreurTaux, setErreurTaux] = useState("");
   const maj = (k: keyof Facture) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setV({ ...v, [k]: e.target.value } as Facture);
   const majLigne = (i: number, k: string, val: string) => {
@@ -893,6 +912,11 @@ function FormFacture({
     setV({ ...v, lignes: l });
   };
   const envoyer = async (statut: "brouillon" | "emise") => {
+    if (v.devise !== "CDF" && (!Number.isFinite(Number(v.taux)) || Number(v.taux) <= 0)) {
+      setErreurTaux(`Renseignez le taux en FC pour 1 ${v.devise}.`);
+      return;
+    }
+    setErreurTaux("");
     setBusy(true);
     try { await onSave({ ...v, statut, taux: v.devise === "CDF" ? 1 : Number(v.taux) }); }
     finally { setBusy(false); }
@@ -912,13 +936,16 @@ function FormFacture({
           <Field label="Date"><Input type="date" value={v.date} onChange={maj("date")} /></Field>
           <Field label={proforma ? "Valable jusqu’au" : "Échéance"}><Input type="date" value={v.echeance} onChange={maj("echeance")} /></Field>
           <Field label="Devise">
-            <Select aria-label="Devise" value={v.devise} onChange={(e) =>
-              setV({ ...v, devise: e.target.value as Devise, taux: e.target.value === "CDF" ? 1 : v.devise === "CDF" ? tauxDefaut : v.taux })}>
-              <option value="USD">USD</option><option value="CDF">CDF</option>
+            <Select aria-label="Devise" value={v.devise} onChange={(e) => {
+              const devise = e.target.value as Devise;
+              setErreurTaux("");
+              setV({ ...v, devise, taux: tauxDefaut[devise] });
+            }}>
+              {devises.map(({code, libelle}) => <option key={code} value={code}>{libelle}</option>)}
             </Select>
           </Field>
-          <Field label="Taux du jour" hint="Figé sur la facture. Les variations ultérieures ne la touchent pas.">
-            <Input type="number" value={v.taux} onChange={maj("taux")} disabled={v.devise === "CDF"} />
+          <Field label={`Taux en FC pour 1 ${v.devise}`} hint="Ce taux est conservé sur le document.">
+            <Input type="number" min="0.0001" step="any" value={v.taux || ""} onChange={maj("taux")} disabled={v.devise === "CDF"} />
           </Field>
         </div>
 
@@ -958,13 +985,13 @@ function FormFacture({
             <p className="font-mono text-xl tabular-nums">
               {fmt(totalFacture(v), v.devise)} <span className="text-sm text-acier">{v.devise}</span>
             </p>
-            {v.devise === "USD" && (
+            {v.devise !== "CDF" && Number(v.taux) > 0 && (
               <p className="font-mono text-xs text-acier">≈ {fmt(toCdf(totalFacture(v), v.devise, v.taux))} FC</p>
             )}
           </div>
         </div>
 
-        {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
+        {(erreurTaux || erreur) && <p role="alert" className="text-sm text-red-700">{erreurTaux || erreur}</p>}
         <div className="flex justify-end gap-2 border-t border-ciel-100 pt-4">
           <Btn onClick={onClose} disabled={busy}>Annuler</Btn>
           {!proforma && <Btn onClick={() => envoyer("brouillon")} disabled={busy}>Garder en brouillon</Btn>}
@@ -978,16 +1005,18 @@ function FormFacture({
 }
 
 function FormPaiement({
-  f, taux, reste, onSave, onClose,
+  f, tauxDefaut, reste, onSave, onClose,
 }: {
-  f: Facture; taux: number; reste: number;
+  f: Facture; tauxDefaut: Record<Devise, number>; reste: number;
   onSave: (p: Omit<Paiement, "id" | "facture_id">) => void; onClose: () => void;
 }) {
-  const [p, setP] = useState({
-    date: today(), devise: f.devise as Devise, taux: f.devise === "CDF" ? 1 : taux,
-    montant: f.devise === "CDF" ? reste : Math.round((reste / taux) * 100) / 100,
-    compte: "Banque USD",
-  });
+  const calculer = (devise: Devise) => {
+    const taux = tauxDefaut[devise] || (devise === f.devise ? f.taux : 0);
+    return { devise, taux, montant: taux > 0 ? Math.round((reste / taux) * 100) / 100 : 0,
+      compte: `Banque ${devise}` };
+  };
+  const [p, setP] = useState(() => ({ date: today(), ...calculer(f.devise) }));
+  const [erreur, setErreur] = useState("");
   return (
     <Modal title={`Encaissement · ${f.numero}`} onClose={onClose}>
       <div className="space-y-4">
@@ -998,23 +1027,33 @@ function FormPaiement({
           <Field label="Date"><Input type="date" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} /></Field>
           <Field label="Compte">
             <Select value={p.compte} onChange={(e) => setP({ ...p, compte: e.target.value })}>
-              {COMPTES.map((c) => <option key={c}>{c}</option>)}
+              {Array.from(new Set([...COMPTES, "Banque EUR"])).map((c) => <option key={c}>{c}</option>)}
             </Select>
           </Field>
           <Field label="Montant"><Input type="number" value={p.montant} onChange={(e) => setP({ ...p, montant: Number(e.target.value) })} /></Field>
           <Field label="Devise">
-            <Select value={p.devise} onChange={(e) =>
-              setP({ ...p, devise: e.target.value as Devise, taux: e.target.value === "CDF" ? 1 : taux })}>
-              <option value="USD">USD</option><option value="CDF">CDF</option>
+            <Select aria-label="Devise" value={p.devise} onChange={(e) => {
+              setErreur("");
+              setP({ ...p, ...calculer(e.target.value as Devise) });
+            }}>
+              {devises.map(({code, libelle}) => <option key={code} value={code}>{libelle}</option>)}
             </Select>
           </Field>
-          <Field label="Taux de l'encaissement" hint="Il peut différer de celui de la facture. C'est normal, et c'est conservé.">
-            <Input type="number" value={p.taux} onChange={(e) => setP({ ...p, taux: Number(e.target.value) })} disabled={p.devise === "CDF"} />
+          <Field label={`Taux en FC pour 1 ${p.devise}`}>
+            <Input type="number" min="0.0001" step="any" value={p.taux || ""} onChange={(e) => setP({ ...p, taux: Number(e.target.value) })} disabled={p.devise === "CDF"} />
           </Field>
         </div>
+        {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
         <div className="flex justify-end gap-2 border-t border-ciel-100 pt-4">
           <Btn onClick={onClose}>Annuler</Btn>
-          <Btn variant="primary" onClick={() => onSave(p)}>Enregistrer</Btn>
+          <Btn variant="primary" onClick={() => {
+            if (!p.date || !Number.isFinite(p.montant) || p.montant <= 0 || !Number.isFinite(p.taux) || p.taux <= 0) {
+              setErreur("Indiquez une date, un montant positif et un taux valide.");
+              return;
+            }
+            setErreur("");
+            onSave(p);
+          }}>Enregistrer</Btn>
         </div>
       </div>
     </Modal>
@@ -1972,8 +2011,12 @@ function FormProjet({
 
 /* ================================================================ PARAMÈTRES */
 
-function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
-  const SOCIETE = entreprises[useEntreprise()];
+function Parametres({ d, profil, ecrire, supabase }: P) {
+  const entreprise = useEntreprise();
+  const SOCIETE = entreprises[entreprise];
+  const peutEcrire = profil.role === "admin";
+  const [tauxEur, setTauxEur] = useState(d.tauxEur);
+  const [erreurTaux, setErreurTaux] = useState("");
   const [taux, setTaux] = useState(d.taux);
   const [ok, setOk] = useState(false);
 
@@ -2004,12 +2047,23 @@ function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
           date : le modifier ici ne réécrit pas le passé.
         </p>
         <div className="mt-4 flex items-end gap-3">
-          <Field label="1 USD =">
-            <Input type="number" value={taux} onChange={(e) => setTaux(Number(e.target.value))} disabled={!peutEcrire} />
+          <Field label="1 USD en FC">
+            <Input type="number" min="0.0001" step="any" value={taux || ""} onChange={(e) => setTaux(Number(e.target.value))} disabled={!peutEcrire} />
+          </Field>
+          <Field label="1 EUR en FC">
+            <Input type="number" min="0.0001" step="any" value={tauxEur || ""} onChange={(e) => setTauxEur(Number(e.target.value))} disabled={!peutEcrire} />
           </Field>
           {peutEcrire && (
             <Btn variant="primary" onClick={async () => {
-              if (await ecrire(supabase.from("parametres").update({ valeur: taux }).eq("cle", "taux_usd_cdf"))) {
+              setErreurTaux("");
+              if (!Number.isFinite(taux) || taux <= 0 || !Number.isFinite(tauxEur) || tauxEur < 0) {
+                setErreurTaux("Indiquez des taux valides en FC.");
+                return;
+              }
+              if (await ecrire(supabase.from("parametres").upsert([
+                { entreprise, cle: "taux_usd_cdf", valeur: taux },
+                { entreprise, cle: "taux_eur_cdf", valeur: tauxEur },
+              ], { onConflict: "entreprise,cle" }))) {
                 setOk(true); setTimeout(() => setOk(false), 2000);
               }
             }}>
@@ -2017,6 +2071,7 @@ function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
             </Btn>
           )}
         </div>
+        {erreurTaux && <p role="alert" className="mt-2 text-sm text-red-700">{erreurTaux}</p>}
       </section>
     </div>
   );

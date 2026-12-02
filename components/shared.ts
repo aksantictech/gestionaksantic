@@ -12,7 +12,7 @@ export type Data = {
   clients: Client[]; factures: Facture[]; paiements: Paiement[]; depenses: Depense[];
   employes: Employe[]; contrats: Contrat[]; projets: Projet[]; lettres: Lettre[];
   historique: HistoriqueFacture[];
-  profiles: Profile[]; budgets: Budget[]; taux: number;
+  profiles: Profile[]; budgets: Budget[]; taux: number; tauxEur: number;
 };
 
 /** Ce que chaque écran reçoit. `ecrire` remonte les refus de la RLS à l'écran. */

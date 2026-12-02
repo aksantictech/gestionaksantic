@@ -16,11 +16,11 @@ export const nomSur = (nom: string) =>
   nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
      .replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
 
-export async function televerser(chemin: string, fichier: File, entreprise: Entreprise) {
+export async function televerser(chemin: string, fichier: File, entreprise: Entreprise, cacheControl?: string) {
   const supabase = supabaseBrowser(entreprise);
   const { error } = await supabase.storage
     .from(BUCKET)
-    .upload(chemin, fichier, { upsert: true, contentType: fichier.type });
+    .upload(chemin, fichier, { upsert: true, contentType: fichier.type, ...(cacheControl ? { cacheControl } : {}) });
   if (error) throw new Error(error.message);
   return chemin;
 }
