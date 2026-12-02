@@ -52,6 +52,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
     profil.role === "admin" || profil.role === "finance" ? "synthese" : "clients",
   );
   const [err, setErr] = useState("");
+  const [parametresOuverts, setParametresOuverts] = useState(false);
 
   const peutEcrire = profil.role === "admin" || profil.role === "finance";
   // Le même prédicat que can_see_money() côté base : un membre ne voit RIEN de
@@ -134,20 +135,24 @@ function EspaceGestion({ profil }: { profil: Profile }) {
     { id: "lettres", label: "Lettres", icon: Mail },
     { id: "clients", label: "Clients", icon: Users },
     { id: "contrats", label: "Contrats", icon: ScrollText },
-    { id: "equipe", label: "Équipe", icon: UserCog },
     { id: "projets", label: "Projets", icon: Boxes },
     // Dépenses est ouvert à TOUS : un membre y saisit et voit les siennes,
     // finance/admin voient tout. La RLS fait le tri.
     { id: "depenses", label: "Dépenses", icon: Wallet },
-    // Mon compte : chacun change son mot de passe, membre comme admin.
-    { id: "compte", label: "Mon compte", icon: Settings },
   ];
   const nav = [
     ...(peutVoirArgent ? menuFinancier : []),
     ...menuCommun,
-    ...(peutVoirArgent ? [{ id: "parametres", label: "Paramètres", icon: Settings }] : []),
-    ...(profil.role === "admin" ? [{ id: "admin", label: "Admin", icon: ShieldCheck }] : []),
   ];
+  const sousMenus = [
+    { id: "equipe", label: "Équipe", icon: UserCog },
+    ...(profil.role === "admin" ? [{ id: "utilisateurs", label: "Utilisateurs", icon: Users }] : []),
+    ...(peutVoirArgent ? [{
+      id: "parametres", label: profil.role === "admin" ? "Admin" : "Entreprise et taux", icon: ShieldCheck,
+    }] : []),
+    { id: "compte", label: "Mon compte", icon: Settings },
+  ];
+  const dansParametres = sousMenus.some((item) => item.id === vue);
 
   const props = { d, profil, peutEcrire, peutVoirArgent, ecrire, supabase, charger };
 
@@ -165,7 +170,8 @@ function EspaceGestion({ profil }: { profil: Profile }) {
             </a>}
           </div>
 
-          <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
+          <nav aria-label="Navigation principale" className="flex flex-col gap-1 px-3 pb-3">
+            <div className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
             {nav.map((n) => {
               const actif = vue === n.id;
               return (
@@ -185,6 +191,26 @@ function EspaceGestion({ profil }: { profil: Profile }) {
                 </button>
               );
             })}
+              <button type="button" aria-expanded={parametresOuverts} aria-controls="navigation-parametres"
+                onClick={() => setParametresOuverts(!parametresOuverts)}
+                className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${dansParametres ? "bg-white/10 font-semibold text-white" : "text-ciel-300 hover:bg-white/5 hover:text-white"}`}>
+                <Settings size={16} aria-hidden="true" />
+                Paramètres
+                <span aria-hidden="true" className="ml-auto">{parametresOuverts ? "−" : "+"}</span>
+              </button>
+            </div>
+            <div id="navigation-parametres" hidden={!parametresOuverts}
+              className="ml-3 border-l border-white/15 pl-2">
+              <div className="flex flex-wrap gap-1 lg:flex-col">
+                {sousMenus.map(({ id, label, icon: Icon }) => (
+                  <button type="button" key={id} onClick={() => setVue(id)}
+                    aria-current={vue === id ? "page" : undefined}
+                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${vue === id ? "bg-white/10 font-semibold text-white" : "text-ciel-300 hover:bg-white/5 hover:text-white"}`}>
+                    <Icon size={15} aria-hidden="true" /> {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </nav>
 
           <div className="mt-auto border-t border-white/10 px-5 py-4">
@@ -229,7 +255,7 @@ function EspaceGestion({ profil }: { profil: Profile }) {
           {vue === "projets" && <Projets {...props} />}
           {peutVoirArgent && vue === "parametres" && <Parametres {...props} />}
           {vue === "compte" && <MonCompte {...props} />}
-          {vue === "admin" && <Admin {...props} />}
+          {profil.role === "admin" && vue === "utilisateurs" && <Admin {...props} />}
         </main>
       </div>
     </div>
@@ -369,6 +395,19 @@ function Registre({ d, aller }: P & { aller: (v: string) => void }) {
 /* =================================================================== FACTURES */
 
 function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
+  const entreprise = useEntreprise();
+  const telechargerDemo = async (f: Facture) => {
+    const { data, error } = await supabase.storage.from("documents")
+      .createSignedUrl(`${entreprise}/factures-def/${f.id}/demonstration.pdf`, 120,
+        { download: `${f.numero.replaceAll("/", "-")}.pdf` });
+    if (error) {
+      setErreurPdf("Le PDF de démonstration est indisponible.");
+      return;
+    }
+    setErreurPdf("");
+    window.location.assign(data.signedUrl);
+  };
+  const [erreurPdf, setErreurPdf] = useState("");
   const [edit, setEdit] = useState<Facture | null>(null);
   const [payer, setPayer] = useState<Facture | null>(null);
   const [imprimer, setImprimer] = useState<Facture | null>(null);
@@ -525,7 +564,12 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
                               className="rounded p-1.5 text-amber-600 hover:bg-amber-50"><Ban size={15} /></button>
                           </>
                         )}
-                        {f.statut !== "brouillon" && <button type="button" onClick={() => setFiscalId(f.id)}
+                        {/^DEMO\/(AT|IM)\/00[1-5]$/.test(f.numero) ? (
+                          <button type="button" onClick={() => telechargerDemo(f)}
+                            className="rounded px-2 py-1 text-xs font-semibold text-acier hover:bg-ciel-50">
+                            PDF test
+                          </button>
+                        ) : f.statut !== "brouillon" && <button type="button" onClick={() => setFiscalId(f.id)}
                           className="rounded px-2 py-1 text-xs font-semibold text-acier hover:bg-ciel-50">
                           {f.def_reference && f.def_path ? "Pièce DEF" : "Suivi DGI"}
                         </button>}
@@ -549,6 +593,8 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
       <p className="text-xs text-ciel-300">
         Une facture émise ne se supprime plus : elle s'annule, avec un motif, et la trace reste.
       </p>
+
+      {erreurPdf && <p role="alert" className="text-sm text-red-700">{erreurPdf}</p>}
 
       {edit && <FormFacture f={edit} clients={d.clients} onSave={enregistrer} onClose={() => setEdit(null)} />}
 
@@ -610,7 +656,7 @@ function SuiviFiscal({ f, onClose, enregistrer }: {
         </Field>
         <Btn disabled={reference.trim() === (f.def_reference ?? "")}
           onClick={() => sauvegarder({ def_reference: reference.trim() || null })}>Enregistrer la référence</Btn>
-        <Fichier dossier="factures-def" base={f.id} chemin={f.def_path} nom={f.def_nom} libelle="Joindre le PDF émis par le DEF"
+        <Fichier telechargerPdf dossier="factures-def" base={f.id} chemin={f.def_path} nom={f.def_nom} libelle="Joindre le PDF émis par le DEF"
           onChange={({ path, nom }) => sauvegarder({ def_path: path, def_nom: nom })} />
         {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
       </div>

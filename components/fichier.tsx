@@ -13,7 +13,7 @@ import { televerser, lienSigne, supprimer, nomSur, TAILLE_MAX } from "@/lib/stor
  * c'est comment on se retrouve avec des PDF orphelins dans le bucket.
  */
 export function Fichier({
-  dossier, base, chemin, nom, onChange, libelle = "Joindre un PDF", accept = "application/pdf",
+  dossier, base, chemin, nom, onChange, libelle = "Joindre un PDF", accept = "application/pdf", telechargerPdf = false,
 }: {
   dossier: string;          // ex: "contrats"
   base: string;             // ex: l'id de la fiche
@@ -22,6 +22,7 @@ export function Fichier({
   onChange: (v: { path: string | null; nom: string | null }) => void | boolean | Promise<void | boolean>;
   libelle?: string;
   accept?: string;
+  telechargerPdf?: boolean;
 }) {
   const entreprise = useEntreprise();
   const input = useRef<HTMLInputElement>(null);
@@ -62,6 +63,15 @@ export function Fichier({
     }
   };
 
+  const telecharger = async () => {
+    if (!chemin) return;
+    try {
+      window.location.assign(await lienSigne(chemin, entreprise, nom ?? "facture-def.pdf"));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
   const retirer = async () => {
     if (!chemin || !confirm("Retirer ce fichier ?")) return;
     setBusy(true);
@@ -86,7 +96,7 @@ export function Fichier({
           <button onClick={ouvrir} className="min-w-0 flex-1 truncate text-left text-xs text-emerald-800 underline">
             {nom ?? "Document"}
           </button>
-          <button onClick={ouvrir} title="Ouvrir" className="shrink-0 rounded p-1 text-emerald-700 hover:bg-emerald-100">
+          <button onClick={telechargerPdf ? telecharger : ouvrir} title={telechargerPdf ? "Télécharger le PDF DEF" : "Ouvrir"} className="shrink-0 rounded p-1 text-emerald-700 hover:bg-emerald-100">
             <Download size={14} />
           </button>
           <button disabled={busy} onClick={() => input.current?.click()} title="Remplacer"

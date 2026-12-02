@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase-server";
 import { estEntreprise, entreprises } from "@/lib/entreprises";
 import Gestion from "@/components/gestion";
+import { ImaraLogo } from "@/components/entreprise";
+import { AksanticMark } from "@/components/logo";
+import { ArrowRight } from "lucide-react";
 import type { Profile } from "@/lib/types";
 
 /**
@@ -76,15 +79,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   }
   if (r.profil.super_admin && !estEntreprise(entreprise)) {
     return (
-      <main className="mx-auto max-w-xl p-8">
-        <h1 className="mb-6 font-display text-2xl font-bold">Choisir une entreprise</h1>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {Object.entries(entreprises).map(([id, fiche]) => (
-            <a key={id} href={`/?entreprise=${id}`}
-              className="rounded-xl bg-white p-5 font-semibold shadow-carte ring-1 ring-ciel-100 hover:bg-ciel-50">
-              {fiche.nom}
-            </a>
-          ))}
+      <main className="flex min-h-screen items-center bg-[#f7f9fc] px-5 py-12 sm:px-8"
+        style={{ backgroundImage: "radial-gradient(ellipse at 12% 18%, #dceaf8 0%, transparent 52%), radial-gradient(ellipse at 87% 90%, #e8f4ec 0%, transparent 53%)" }}>
+        <div className="mx-auto w-full max-w-3xl">
+          <h1 className="text-center font-display text-3xl font-extrabold tracking-tight text-navy-900 sm:text-4xl">
+            Choisir une entreprise
+          </h1>
+          <div className="mt-8 grid gap-5 sm:grid-cols-2">
+            {Object.entries(entreprises).map(([id, fiche]) => (
+              <a key={id} href={`/?entreprise=${id}`} aria-label={fiche.nom}
+                className="group rounded-3xl border border-white bg-white/90 p-5 shadow-carte transition hover:-translate-y-0.5 hover:shadow-leve focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-acier">
+                <div className={`grid h-36 place-items-center rounded-2xl ${id === "imara" ? "bg-[#edf6f1]" : "bg-ciel-50"}`}>
+                  {id === "imara" ? <ImaraLogo size={100} /> : <AksanticMark size={98} anime={false} />}
+                </div>
+                <div className="mt-5 flex items-center justify-between gap-3 px-1 pb-1">
+                  <h2 className="font-display text-xl font-bold text-navy-900">{fiche.nom}</h2>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-ciel-50 text-acier transition group-hover:bg-navy-900 group-hover:text-white">
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </span>
+                </div>
+              </a>
+            ))}
+          </div>
         </div>
       </main>
     );

@@ -26,9 +26,9 @@ export async function televerser(chemin: string, fichier: File, entreprise: Entr
 }
 
 /** Lien signé, valable une heure. Suffisant pour lire ou télécharger. */
-export async function lienSigne(chemin: string, entreprise: Entreprise) {
+export async function lienSigne(chemin: string, entreprise: Entreprise, telecharger?: string) {
   const supabase = supabaseBrowser(entreprise);
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(chemin, 3600);
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(chemin, 3600, telecharger ? { download: telecharger } : undefined);
   if (error) throw new Error(error.message);
   return data.signedUrl;
 }

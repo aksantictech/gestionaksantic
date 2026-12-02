@@ -37,8 +37,9 @@ where email = 'adresse-du-proprietaire@example.com';
 ```
 
 Le super administrateur choisit Aksantic Tech ou Imara Invest après connexion.
-Depuis **Admin**, les nouveaux comptes rejoignent l’entreprise affichée. Le
-super administrateur peut transférer un compte vers l’autre entreprise.
+Dans **Paramètres → Utilisateurs**, les nouveaux comptes rejoignent l’entreprise
+affichée. Le super administrateur peut transférer un compte vers l’autre
+entreprise. **Paramètres → Admin** regroupe la fiche société et le taux de change.
 
 ## Mise à jour d’une installation existante
 
@@ -59,6 +60,17 @@ encaissements et l’impression de documents identifiés « hors DEF ».
 Dans **Suivi DGI**, enregistrer la référence et joindre le PDF émis par le
 dispositif fiscal de l’entreprise. La fiscalisation se fait sur e-DEF ou avec
 une solution autorisée par la DGI. [Réforme de la facture normalisée](https://dgi.gouv.cd/reforme-de-la-facture-normalisee/).
+
+### Démonstration locale
+
+```powershell
+node --env-file=.env.development.local scripts/charger-demonstration.mjs
+```
+
+Cette commande charge cinq clients fictifs et cinq factures en CDF par
+entreprise. Les lignes `DEMO/…` proposent le bouton **PDF test**. Chaque
+document porte la mention « Démonstration · Hors DEF » et son QR contient les
+données d’exemple. La commande cible exclusivement Supabase sur localhost.
 
 ## Rôles
 
