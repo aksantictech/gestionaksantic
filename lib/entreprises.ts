@@ -6,7 +6,7 @@ export const entreprises = {
     nom: "Imara Invest",
     denomination: "IMARA INVEST SARL",
     nomUsage: "IMARA INVEST",
-    sigle: "II",
+    sigle: "IMARA",
     rccm: "CD/KNG/RCCM/26-B-05009",
     idNat: "01-H5300-N21013P",
     nif: process.env.NEXT_PUBLIC_IMARA_NIF ?? "",

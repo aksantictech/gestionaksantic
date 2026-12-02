@@ -603,8 +603,8 @@ function SuiviFiscal({ f, onClose, enregistrer }: {
           Émettez la facture avec le dispositif fiscal de l’entreprise. Renseignez la référence délivrée
           par le DEF et joignez le PDF officiel avec son code de vérification.
         </p>
-        <a href="https://dgi.gouv.cd/reforme-de-la-facture-normalisee/" target="_blank" rel="noreferrer"
-          className="text-sm text-acier underline">Informations de la DGI</a>
+        <a href="https://edef.dgirdc.cd/" target="_blank" rel="noreferrer"
+          className="text-sm text-acier underline">Ouvrir e-DEF de la DGI</a>
         <Field label="Référence délivrée par le DEF">
           <Input value={reference} onChange={(e) => setReference(e.target.value)} />
         </Field>
