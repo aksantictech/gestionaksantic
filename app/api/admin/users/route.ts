@@ -1,12 +1,17 @@
+import { supabaseUrl } from "@/lib/supabase-env";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase-server";
 import { estEntreprise, type Entreprise } from "@/lib/entreprises";
 import type { Profile } from "@/lib/types";
 import { NextResponse } from "next/server";
 
+const serviceRoleKey = process.env.NEXT_PUBLIC_GESTION_SUPABASE_URL
+  ? process.env.GESTION_SUPABASE_SERVICE_ROLE_KEY
+  : process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 const admin = () => createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  supabaseUrl!,
+  serviceRoleKey!,
   { auth: { autoRefreshToken: false, persistSession: false } },
 );
 

@@ -1,3 +1,4 @@
+import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase-env";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -15,8 +16,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * l'authentification : mieux vaut une page qui redirige qu'un site mort.
  */
 export async function middleware(request: NextRequest) {
-  const URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const URL = supabaseUrl;
+  const ANON = supabaseAnonKey;
 
   // Variables absentes → on ne fait pas crasher le site. La page /diagnostic
   // dira quoi corriger, et app/page.tsx protège déjà l'accès côté serveur.

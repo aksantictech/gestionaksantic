@@ -217,3 +217,18 @@ s'affiche à l'écran et se journalise. Un écran muet est un écran cassé.
 
 `supabase/migration-002.sql` n'a pas été exécuté. L'application vous le dit
 maintenant explicitement en haut de l'écran.
+
+
+### Configuration Supabase séparée en production
+
+Pour isoler la production des aperçus Vercel, définir dans le seul
+environnement **Production** les trois variables suivantes :
+
+- `NEXT_PUBLIC_GESTION_SUPABASE_URL`
+- `NEXT_PUBLIC_GESTION_SUPABASE_ANON_KEY`
+- `GESTION_SUPABASE_SERVICE_ROLE_KEY`
+
+Les deux premières sont des valeurs publiques de configuration. La dernière
+est une clé secrète côté serveur. Les trois valeurs doivent appartenir au
+même projet Supabase. Redéployer pour intégrer les variables publiques au
+build Next.js.

@@ -1,10 +1,11 @@
+import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase-env";
 import { createBrowserClient } from "@supabase/ssr";
 import type { Entreprise } from "./entreprises";
 
 function creerClient(entreprise?: Entreprise) {
   return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl!,
+    supabaseAnonKey!,
     entreprise ? { isSingleton: false, global: { headers: { "x-entreprise": entreprise } } } : undefined,
   );
 }
