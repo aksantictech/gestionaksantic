@@ -16,8 +16,8 @@ const corps = Inter({ subsets: ["latin"], variable: "--police-corps", display: "
 const mono  = JetBrains_Mono({ subsets: ["latin"], variable: "--police-mono", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Aksantic Technology — Gestion",
-  description: "Gestion administrative et financière d'Aksantic Tech Sarl, Kinshasa",
+  title: "Gestion — Aksantic Tech et Imara Invest",
+  description: "Gestion administrative et financière d’Aksantic Tech et d’Imara Invest",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

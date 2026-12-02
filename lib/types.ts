@@ -1,9 +1,11 @@
+import type { Entreprise } from "./entreprises";
+
 export type Role = "admin" | "finance" | "membre";
 export type Devise = "USD" | "CDF";
 
 export interface Profile {
   id: string; email: string; full_name: string; poste: string | null;
-  role: Role; is_active: boolean;
+  role: Role; is_active: boolean; entreprise: Entreprise; super_admin: boolean;
 }
 export interface Client {
   id: string; denomination: string; contact: string | null; email: string | null;
@@ -16,6 +18,7 @@ export interface Facture {
   lignes: Ligne[];
   /** Ce qu'un humain décide. « En souffrance » et « payée » se calculent. */
   statut: "brouillon" | "emise" | "annulee";
+  def_reference: string | null; def_path: string | null; def_nom: string | null;
   annulee_motif: string | null;
 }
 

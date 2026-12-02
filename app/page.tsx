@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase-server";
+import { estEntreprise, entreprises } from "@/lib/entreprises";
 import Gestion from "@/components/gestion";
 import type { Profile } from "@/lib/types";
 
@@ -36,7 +37,7 @@ async function chargerSession(): Promise<
   }
 }
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ entreprise?: string }> }) {
   const r = await chargerSession();
 
   // Les redirect() sont ICI, hors du try/catch : intouchés, ils font leur office.
@@ -69,5 +70,25 @@ export default async function Page() {
     );
   }
 
-  return <Gestion profil={r.profil} />;
+  const { entreprise } = await searchParams;
+  if (!estEntreprise(r.profil.entreprise)) {
+    return <main className="p-8">La migration multi-entreprises doit être appliquée à la base.</main>;
+  }
+  if (r.profil.super_admin && !estEntreprise(entreprise)) {
+    return (
+      <main className="mx-auto max-w-xl p-8">
+        <h1 className="mb-6 font-display text-2xl font-bold">Choisir une entreprise</h1>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {Object.entries(entreprises).map(([id, fiche]) => (
+            <a key={id} href={`/?entreprise=${id}`}
+              className="rounded-xl bg-white p-5 font-semibold shadow-carte ring-1 ring-ciel-100 hover:bg-ciel-50">
+              {fiche.nom}
+            </a>
+          ))}
+        </div>
+      </main>
+    );
+  }
+  const active = r.profil.super_admin && estEntreprise(entreprise) ? entreprise : r.profil.entreprise;
+  return <Gestion key={active} profil={r.profil} entreprise={active} />;
 }

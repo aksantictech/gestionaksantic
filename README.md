@@ -1,4 +1,4 @@
-# Aksantic — Gestion
+# Gestion — Aksantic Tech et Imara Invest
 
 Application de gestion d'entreprise : clients, factures, encaissements, dépenses,
 contrats, équipe, projets. Vraie base de données PostgreSQL, vraie authentification,
@@ -9,85 +9,63 @@ comptes créés par un administrateur avec de vraies adresses email.
 
 ---
 
-## Mise en route (~20 min)
+## Démarrage local
 
-### 1. Créer le projet Supabase
+Avec Docker démarré :
 
-1. [supabase.com](https://supabase.com) → **New project**
-2. Région : la plus proche (Frankfurt ou Londres depuis Kinshasa)
-3. Notez le mot de passe de la base
+```powershell
+npm ci
+npx supabase start
+npx supabase status
+npm run dev -- --hostname 127.0.0.1 --port 3312
+```
 
-### 2. Créer les tables
+Avant de lancer Next.js, renseigner `.env.development.local` avec les
+valeurs de l’instance locale retournées par Supabase : `NEXT_PUBLIC_SUPABASE_URL`
+(API URL, port 57321), `NEXT_PUBLIC_SUPABASE_ANON_KEY` (anon ou publishable)
+et `SUPABASE_SERVICE_ROLE_KEY` (service_role ou secret). Le schéma et ses
+migrations sont chargés par la configuration Supabase au premier démarrage.
 
-**SQL Editor** → **New query** → coller tout `supabase/schema.sql` → **Run**.
-
-Puis, dans une nouvelle requête, coller `supabase/migration-002.sql` → **Run**.
-Elle ajoute : PDF des contrats, responsables et échéance des projets, matricule
-généré automatiquement, description de poste, module Lettres, et le bucket de
-fichiers.
-
-> Si votre base tourne déjà, ne rejouez **que** `migration-002.sql`, puis `migration-003.sql`, puis `migration-004.sql`, dans l'ordre. Elle est
-> additive et ne touche à aucune donnée existante.
-
-### 3. Créer le premier administrateur
-
-**Authentication → Users → Add user**
-- Email : votre adresse réelle
-- Mot de passe : solide
-- Cocher **Auto Confirm User**
-
-Puis, dans le **SQL Editor** :
+Créer et confirmer le compte du propriétaire dans Supabase Auth (Studio local
+au port 57323 ou API Admin). Puis, dans l’éditeur SQL, l’activer et lui attribuer
+le rôle de super administrateur :
 
 ```sql
-update profiles set role = 'admin' where email = 'votre.adresse@aksantictech.com';
+update public.profiles
+set role = 'admin', is_active = true, super_admin = true
+where email = 'adresse-du-proprietaire@example.com';
 ```
 
-Ce compte créera tous les autres depuis l'onglet **Admin** de l'application.
+Le super administrateur choisit Aksantic Tech ou Imara Invest après connexion.
+Depuis **Admin**, les nouveaux comptes rejoignent l’entreprise affichée. Le
+super administrateur peut transférer un compte vers l’autre entreprise.
 
-### 4. Configurer l'application
+## Mise à jour d’une installation existante
 
-```bash
-cp .env.local.example .env.local
-```
+Sur une base Supabase existante au niveau de la migration 005, appliquer
+`supabase/migration-006.sql` avant de déployer le nouveau code. Cette migration
+attribue les données et comptes existants à Aksantic Tech. Promouvoir ensuite
+le compte du propriétaire avec la requête ci-dessus. Pour une base neuve,
+exécuter `schema.sql` puis les migrations 002 à 006 dans l’ordre.
 
-Remplissez avec **Project Settings → API** :
+Sur l’hébergeur, configurer les trois variables Supabase pour la base cible.
+Définir `NEXT_PUBLIC_IMARA_NIF` après vérification du NIF officiel d’Imara.
+La clé de service reste côté serveur.
 
-| Variable | Où la trouver |
-|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / public |
-| `SUPABASE_SERVICE_ROLE_KEY` | service_role — **secret** |
+## Facturation et suivi DGI
 
-> La clé `service_role` contourne toutes les règles de sécurité. Elle ne porte
-> jamais le préfixe `NEXT_PUBLIC_`, ne part jamais dans le navigateur, et ne va
-> jamais dans Git. Elle sert uniquement à créer des comptes côté serveur.
-
-### 5. Lancer
-
-```bash
-npm install
-npm run dev
-```
-
-→ [localhost:3000](http://localhost:3000)
-
-### 6. Déployer
-
-```bash
-npx vercel
-```
-
-Reportez les trois variables d'environnement dans **Vercel → Settings →
-Environment Variables**. Sans elles, le build passe et l'application échoue au
-premier chargement.
-
----
+L’onglet **Factures** conserve la facturation de gestion, le suivi des
+encaissements et l’impression de documents identifiés « hors DEF ».
+Dans **Suivi DGI**, enregistrer la référence et joindre le PDF émis par le
+dispositif fiscal de l’entreprise. La fiscalisation se fait sur e-DEF ou avec
+une solution autorisée par la DGI. [Réforme de la facture normalisée](https://dgi.gouv.cd/reforme-de-la-facture-normalisee/).
 
 ## Rôles
 
 | Rôle | Peut faire |
 |---|---|
-| `admin` | Tout, y compris créer, désactiver et changer le rôle des comptes |
+| Super administrateur | Accès aux deux entreprises et réaffectation des comptes |
+| `admin` | Gestion de son entreprise et des comptes qui y sont affectés |
 | `finance` | Tout le financier : synthèse, budget, factures, encaissements, dépenses, salaires, taux |
 | `membre` | **Activité commerciale seule** : clients, contrats, projets, lettres. Aucun accès au financier, aux salaires, ni aux paramètres. |
 

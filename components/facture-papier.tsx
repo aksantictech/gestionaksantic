@@ -1,7 +1,9 @@
 "use client";
 
-import { AksanticMark } from "./logo";
-import { fmt, dateFr, toCdf, totalFacture, payeCdf, resteCdf, montantEnLettres, SOCIETE, SOCIETE_CONTACT } from "@/lib/money";
+import { ImaraLogo, useEntreprise } from "./entreprise";
+import { entreprises } from "@/lib/entreprises";
+import { AksanticLogo } from "./logo";
+import { fmt, dateFr, toCdf, totalFacture, payeCdf, resteCdf, montantEnLettres } from "@/lib/money";
 import type { Client, Facture, Paiement } from "@/lib/types";
 
 /**
@@ -20,6 +22,9 @@ import type { Client, Facture, Paiement } from "@/lib/types";
 export function FacturePapier({
   f, client, paiements,
 }: { f: Facture; client: Client | undefined; paiements: Paiement[] }) {
+  const entreprise = useEntreprise();
+  const SOCIETE = entreprises[entreprise];
+  const coordonnees = [SOCIETE.tel, SOCIETE.email, SOCIETE.site].filter(Boolean).join(" · ");
   const total = totalFacture(f);
   const paye = payeCdf(paiements);
   const reste = Math.max(0, resteCdf(f, paiements));
@@ -29,19 +34,11 @@ export function FacturePapier({
     <div className="facture-papier mx-auto w-full max-w-[210mm] bg-white p-10 text-navy-900">
       {/* ------------------------------------------------------------ en-tête */}
       <header className="flex items-start justify-between gap-8 border-b-2 border-navy-900 pb-5">
-        <div className="flex items-center gap-3">
-          {/* Le logo reste vectoriel : net à l'impression, quel que soit le zoom. */}
-          <AksanticMark size={62} anime={false} />
-          <div className="leading-none">
-            <p className="font-display text-2xl font-extrabold tracking-tight">AKSANTIC</p>
-            <p className="mt-1 font-display text-[8px] font-bold tracking-[0.32em] text-orchidee">
-              TECHNOLOGY
-            </p>
-          </div>
-        </div>
+        {entreprise === "imara" ? <ImaraLogo size={84} /> : <AksanticLogo size={45} anime={false} />}
 
         <div className="text-right">
           <h1 className="font-display text-3xl font-extrabold tracking-tight">FACTURE</h1>
+          <p className="text-xs font-semibold text-acier">Document de gestion · hors DEF</p>
           <p className="mt-1 font-mono text-sm font-semibold">{f.numero}</p>
         </div>
       </header>
@@ -56,9 +53,8 @@ export function FacturePapier({
             <p>{SOCIETE.ville}</p>
             <p className="pt-1 font-mono text-[10px]">RCCM : {SOCIETE.rccm}</p>
             <p className="font-mono text-[10px]">Id. Nat. : {SOCIETE.idNat}</p>
-            <p className="font-mono text-[10px]">N° Impôt : {SOCIETE.nif}</p>
-            <p className="pt-1">{SOCIETE_CONTACT.tel} · {SOCIETE_CONTACT.email}</p>
-            <p className="text-orchidee-600">{SOCIETE_CONTACT.site}</p>
+            {SOCIETE.nif && <p className="font-mono text-[10px]">N° Impôt : {SOCIETE.nif}</p>}
+            {coordonnees && <p className="pt-1">{coordonnees}</p>}
           </div>
         </div>
 
@@ -184,13 +180,13 @@ export function FacturePapier({
       <footer className="saut-evite mt-10 border-t border-ciel-100 pt-4">
         <div className="flex items-end justify-between gap-8">
           <p className="max-w-[60%] text-[9px] leading-relaxed text-acier">
-            {SOCIETE.denomination} — RCCM {SOCIETE.rccm} · Id. Nat. {SOCIETE.idNat} · N° Impôt {SOCIETE.nif}
+            {SOCIETE.denomination} — RCCM {SOCIETE.rccm} · Id. Nat. {SOCIETE.idNat}{SOCIETE.nif && ` · N° Impôt ${SOCIETE.nif}`}
             <br />
-            {SOCIETE.siege}, {SOCIETE.ville} · {SOCIETE_CONTACT.tel} · {SOCIETE_CONTACT.email} · {SOCIETE_CONTACT.site}
+            {SOCIETE.siege}, {SOCIETE.ville}{coordonnees && ` · ${coordonnees}`}
           </p>
           <div className="text-center">
             <div className="h-14 w-40 border-b border-navy-900" />
-            <p className="mt-1 text-[9px] uppercase tracking-widest text-acier">Pour Aksantic Technology</p>
+            <p className="mt-1 text-[9px] uppercase tracking-widest text-acier">Pour {SOCIETE.nom}</p>
           </div>
         </div>
       </footer>

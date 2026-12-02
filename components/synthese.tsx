@@ -1,5 +1,7 @@
 "use client";
 
+import type { LucideIcon } from "lucide-react";
+
 import { useMemo } from "react";
 import { TrendingUp, Users, Boxes, Mail, ScrollText, UserCog } from "lucide-react";
 import { toCdf, fmt, totalFacture, payeCdf, resteCdf, etatFacture, today, depenseSortieCdf, depenseARembourser } from "@/lib/money";
@@ -21,7 +23,7 @@ const MOIS = ["jan", "fév", "mar", "avr", "mai", "juin", "juil", "août", "sep"
 
 function Carte({ titre, children, icone: Icone }: {
   titre: string; children: React.ReactNode;
-  icone: React.ComponentType<{ size?: number; className?: string }>;
+  icone: LucideIcon;
 }) {
   return (
     <section className="rounded-xl bg-white p-5 shadow-carte ring-1 ring-ciel-100">

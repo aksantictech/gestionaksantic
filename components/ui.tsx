@@ -1,5 +1,7 @@
 "use client";
 
+import type { LucideIcon } from "lucide-react";
+
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import { fmt } from "@/lib/money";
@@ -96,7 +98,7 @@ export function Modal({
 
 export function Empty({
   icon: Icon, titre, action,
-}: { icon: React.ComponentType<{ size?: number; className?: string }>; titre: string; action?: React.ReactNode }) {
+}: { icon: LucideIcon; titre: string; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ciel-200 bg-white/70 py-16 text-center">
       <Icon size={28} className="text-ciel-200" />

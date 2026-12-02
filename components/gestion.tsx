@@ -8,9 +8,11 @@ import {
   ArrowDownRight, ArrowUpRight, AlertTriangle, Building2, Mail, PieChart, ExternalLink,
   Printer, History, Ban, Filter, ChevronRight, Target,
 } from "lucide-react";
+import { EntrepriseContexte, ImaraLogo, useEntreprise } from "./entreprise";
+import { entreprises, type Entreprise } from "@/lib/entreprises";
 import { supabaseBrowser } from "@/lib/supabase-client";
 import {
-  toCdf, fmt, dateFr, today, totalFacture, payeCdf, resteCdf, etatFacture, SOCIETE,
+  toCdf, fmt, dateFr, today, totalFacture, payeCdf, resteCdf, etatFacture,
   depenseSortieCdf, depenseSortieCaisse,
 } from "@/lib/money";
 import type { EtatCode } from "@/lib/money";
@@ -36,8 +38,13 @@ const COMPTES = ["Banque USD", "Banque CDF", "Caisse", "Mobile money"];
 
 /* ======================================================================== APP */
 
-export default function Gestion({ profil }: { profil: Profile }) {
-  const supabase = useMemo(() => supabaseBrowser(), []);
+export default function Gestion({ profil, entreprise }: { profil: Profile; entreprise: Entreprise }) {
+  return <EntrepriseContexte.Provider value={entreprise}><EspaceGestion profil={profil} /></EntrepriseContexte.Provider>;
+}
+
+function EspaceGestion({ profil }: { profil: Profile }) {
+  const entreprise = useEntreprise();
+  const supabase = useMemo(() => supabaseBrowser(entreprise), [entreprise]);
   const router = useRouter();
   const [d, setD] = useState<Data | null>(null);
   // Un membre n'a pas accès à Synthèse : sa page d'accueil est l'activité.
@@ -106,7 +113,7 @@ export default function Gestion({ profil }: { profil: Profile }) {
   if (!d) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-5">
-        <AksanticMark size={84} />
+        {entreprise === "imara" ? <ImaraLogo size={84} /> : <AksanticMark size={84} />}
         <p className="font-display text-[11px] font-bold uppercase tracking-[0.25em] text-acier">
           Chargement du registre
         </p>
@@ -152,7 +159,10 @@ export default function Gestion({ profil }: { profil: Profile }) {
             reste clair — on y passe la journée, il doit rester lisible. */}
         <aside className="relative z-10 flex shrink-0 flex-col bg-navy-900 lg:min-h-screen lg:w-60">
           <div className="px-5 py-6">
-            <AksanticLogo size={34} clair />
+            {entreprise === "imara" ? <ImaraLogo size={64} /> : <AksanticLogo size={34} clair />}
+            {profil.super_admin && <a className="mt-3 block text-xs text-ciel-200 underline" href="/">
+              Changer d’entreprise
+            </a>}
           </div>
 
           <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
@@ -182,7 +192,7 @@ export default function Gestion({ profil }: { profil: Profile }) {
             <p className="truncate text-xs text-ciel-300">{profil.email}</p>
             <div className="mt-2.5 flex items-center justify-between gap-2">
               <span className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-ciel-200">
-                {profil.role}
+                {profil.super_admin ? "Super admin" : profil.role}
               </span>
               <button
                 onClick={async () => { await supabase.auth.signOut(); router.push("/login"); router.refresh(); }}
@@ -236,6 +246,7 @@ const Titre = ({ children, action }: { children: React.ReactNode; action?: React
 /* =================================================================== REGISTRE */
 
 function Registre({ d, aller }: P & { aller: (v: string) => void }) {
+  const SOCIETE = entreprises[useEntreprise()];
   const paiementsDe = (id: string) => d.paiements.filter((p) => p.facture_id === id);
   const nomClient = (id: string | null) => d.clients.find((c) => c.id === id)?.denomination ?? "Interne";
 
@@ -361,6 +372,8 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
   const [edit, setEdit] = useState<Facture | null>(null);
   const [payer, setPayer] = useState<Facture | null>(null);
   const [imprimer, setImprimer] = useState<Facture | null>(null);
+  const [fiscalId, setFiscalId] = useState<string | null>(null);
+  const fiscale = d.factures.find((f) => f.id === fiscalId);
   const [histo, setHisto] = useState<Facture | null>(null);
   const [q, setQ] = useState("");
   const [filtre, setFiltre] = useState<"tous" | EtatCode>("tous");
@@ -370,7 +383,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
 
   const numero = () => {
     const an = new Date().getFullYear();
-    const n = d.factures.filter((f) => f.numero.includes(`/${an}/`)).length + 1;
+    const prefixe = `FAC/${an}/`;
+    const n = d.factures.reduce((max, f) => {
+      const suite = f.numero.startsWith(prefixe) ? Number(f.numero.slice(prefixe.length)) : 0;
+      return Number.isSafeInteger(suite) ? Math.max(max, suite) : max;
+    }, 0) + 1;
     return `FAC/${an}/${String(n).padStart(4, "0")}`;
   };
 
@@ -378,11 +395,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
     id: "", numero: numero(), client_id: d.clients[0]?.id ?? "", objet: "",
     date: today(), echeance: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
     devise: "USD", taux: d.taux, lignes: [{ designation: "", qte: 1, pu: 0 }],
-    statut: "brouillon", annulee_motif: null,
+    statut: "brouillon", annulee_motif: null, def_reference: null, def_path: null, def_nom: null,
   });
 
   const enregistrer = async (f: Facture) => {
-    const { id, ...champs } = f;
+    const { id, def_reference, def_path, def_nom, ...champs } = f;
     const ok = id
       ? await ecrire(supabase.from("factures").update(champs).eq("id", id))
       : await ecrire(supabase.from("factures").insert(champs));
@@ -508,6 +525,10 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
                               className="rounded p-1.5 text-amber-600 hover:bg-amber-50"><Ban size={15} /></button>
                           </>
                         )}
+                        {f.statut !== "brouillon" && <button type="button" onClick={() => setFiscalId(f.id)}
+                          className="rounded px-2 py-1 text-xs font-semibold text-acier hover:bg-ciel-50">
+                          {f.def_reference && f.def_path ? "Pièce DEF" : "Suivi DGI"}
+                        </button>}
                         {peutEcrire && f.statut === "brouillon" && (
                           <button
                             onClick={() => confirm(`Supprimer définitivement ${f.numero} ?`)
@@ -548,6 +569,11 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
         />
       )}
 
+      {fiscale && (
+        <SuiviFiscal key={fiscale.id} f={fiscale} onClose={() => setFiscalId(null)}
+          enregistrer={(champs) => ecrire(supabase.from("factures").update(champs).eq("id", fiscale.id))} />
+      )}
+
       {histo && (
         <VueHistorique
           f={histo} lignes={d.historique.filter((h) => h.facture_id === histo.id)}
@@ -555,6 +581,40 @@ function Factures({ d, peutEcrire, ecrire, supabase, charger }: P) {
         />
       )}
     </div>
+  );
+}
+
+function SuiviFiscal({ f, onClose, enregistrer }: {
+  f: Facture;
+  onClose: () => void;
+  enregistrer: (champs: Partial<Facture>) => Promise<boolean>;
+}) {
+  const [reference, setReference] = useState(f.def_reference ?? "");
+  const [erreur, setErreur] = useState("");
+  const sauvegarder = async (champs: Partial<Facture>) => {
+    const ok = await enregistrer(champs);
+    setErreur(ok ? "" : "Enregistrement impossible. Vérifiez la référence et vos accès.");
+    return ok;
+  };
+  return (
+    <Modal title={`Suivi DGI · ${f.numero}`} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-acier">
+          Émettez la facture avec le dispositif fiscal de l’entreprise. Renseignez la référence délivrée
+          par le DEF et joignez le PDF officiel avec son code de vérification.
+        </p>
+        <a href="https://dgi.gouv.cd/reforme-de-la-facture-normalisee/" target="_blank" rel="noreferrer"
+          className="text-sm text-acier underline">Informations de la DGI</a>
+        <Field label="Référence délivrée par le DEF">
+          <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+        </Field>
+        <Btn disabled={reference.trim() === (f.def_reference ?? "")}
+          onClick={() => sauvegarder({ def_reference: reference.trim() || null })}>Enregistrer la référence</Btn>
+        <Fichier dossier="factures-def" base={f.id} chemin={f.def_path} nom={f.def_nom} libelle="Joindre le PDF émis par le DEF"
+          onChange={({ path, nom }) => sauvegarder({ def_path: path, def_nom: nom })} />
+        {erreur && <p role="alert" className="text-sm text-red-700">{erreur}</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -1008,6 +1068,7 @@ function FicheClient({
 /* =================================================================== DÉPENSES */
 
 function Depenses({ d, profil, peutEcrire, peutVoirArgent, ecrire, supabase }: P) {
+  const entreprise = useEntreprise();
   const [edit, setEdit] = useState<Partial<Depense> | null>(null);
 
   // Un membre ne voit que SES dépenses (la RLS le garantit déjà côté base ;
@@ -1104,7 +1165,7 @@ function Depenses({ d, profil, peutEcrire, peutVoirArgent, ecrire, supabase }: P
                       onClick={async () => {
                         try {
                           const { lienSigne } = await import("@/lib/storage");
-                          window.open(await lienSigne(x.justif_path!), "_blank", "noopener");
+                          window.open(await lienSigne(x.justif_path!, entreprise), "_blank", "noopener");
                         } catch (e) { alert((e as Error).message); }
                       }}
                       title="Voir le justificatif"
@@ -1752,6 +1813,7 @@ function FormProjet({
 /* ================================================================ PARAMÈTRES */
 
 function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
+  const SOCIETE = entreprises[useEntreprise()];
   const [taux, setTaux] = useState(d.taux);
   const [ok, setOk] = useState(false);
 
@@ -1803,14 +1865,15 @@ function Parametres({ d, peutEcrire, ecrire, supabase }: P) {
 /* ====================================================================== ADMIN */
 
 function Admin({ d, profil, charger }: P) {
+  const entreprise = useEntreprise();
   const [ouvert, setOuvert] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  const appel = async (method: "POST" | "PATCH", body: unknown) => {
+  const appel = async (method: "POST" | "PATCH", body: object) => {
     setErr(""); setMsg("");
     const r = await fetch("/api/admin/users", {
-      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, entreprise }),
     });
     const j = await r.json();
     if (!r.ok) { setErr(j.erreur ?? "Échec"); return false; }
@@ -1821,13 +1884,13 @@ function Admin({ d, profil, charger }: P) {
   return (
     <div className="space-y-6">
       <Titre action={<Btn variant="primary" onClick={() => setOuvert(true)}><Plus size={15} /> Créer un compte</Btn>}>
-        Comptes
+        Comptes · {entreprises[entreprise].nom}
       </Titre>
 
       <div className="rounded-lg border border-ciel-300 bg-ciel-50 px-4 py-3 text-xs text-acier">
         <p><strong className="text-navy-900">admin</strong> — tout, y compris la gestion des comptes.</p>
         <p><strong className="text-navy-900">finance</strong> — factures, encaissements, dépenses, salaires.</p>
-        <p><strong className="text-navy-900">membre</strong> — clients, contrats, projets. Lecture des montants, pas d'écriture. Ne voit pas les salaires.</p>
+        <p><strong className="text-navy-900">membre</strong> — clients, contrats, projets, courrier et ses propres dépenses.</p>
       </div>
 
       {err && <p className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}
@@ -1837,7 +1900,7 @@ function Admin({ d, profil, charger }: P) {
         <table className="w-full min-w-[640px] text-sm">
           <thead className="border-b border-ciel-100 text-left text-xs uppercase tracking-wide text-acier">
             <tr>
-              {["Nom", "Adresse email", "Rôle", "État"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
+              {["Nom", "Adresse email", "Rôle", "Entreprise", "État"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
               <th className="px-4 py-3" />
             </tr>
           </thead>
@@ -1858,6 +1921,15 @@ function Admin({ d, profil, charger }: P) {
                   >
                     {["admin", "finance", "membre"].map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
+                </td>
+                <td className="px-4 py-3">
+                  {profil.super_admin && !p.super_admin ? (
+                    <select aria-label={`Entreprise de ${p.full_name}`} value={p.entreprise}
+                      onChange={(e) => appel("PATCH", { id: p.id, nouvelleEntreprise: e.target.value })}
+                      className="rounded border border-ciel-300 px-2 py-1 text-xs">
+                      {Object.entries(entreprises).map(([id, fiche]) => <option key={id} value={id}>{fiche.nom}</option>)}
+                    </select>
+                  ) : p.super_admin ? "Les deux" : entreprises[p.entreprise].nom}
                 </td>
                 <td className="px-4 py-3">
                   <Tag tone={p.is_active ? "ok" : "muted"}>{p.is_active ? "Actif" : "Désactivé"}</Tag>
@@ -1896,7 +1968,7 @@ function Admin({ d, profil, charger }: P) {
           onSave={async (v) => {
             if (await appel("POST", v)) {
               setOuvert(false);
-              setMsg(`Compte créé pour ${v.email}. Communiquez-lui le mot de passe de vive voix, pas par WhatsApp.`);
+              setMsg(`Compte créé pour ${v.email} dans ${entreprises[entreprise].nom}.`);
             }
           }}
         />

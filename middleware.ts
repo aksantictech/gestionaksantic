@@ -1,4 +1,4 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
@@ -30,7 +30,7 @@ export async function middleware(request: NextRequest) {
     const supabase = createServerClient(URL, ANON, {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll: (list) => {
+        setAll: (list: { name: string; value: string; options: CookieOptions }[]) => {
           list.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
@@ -52,7 +52,6 @@ export async function middleware(request: NextRequest) {
 
     const libre = path === "/login" || path === "/diagnostic";
     if (!user && !libre) return rediriger("/login");
-    if (user && path === "/login") return rediriger("/");
 
     return response;
   } catch (e) {

@@ -2,12 +2,10 @@
 
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase-client";
-import { SOCIETE } from "@/lib/money";
+import { ImaraLogo } from "@/components/entreprise";
 import { AksanticMark, AksanticLogo } from "@/components/logo";
 import { FondNavy } from "@/components/fond";
-import { Loader2, ArrowRight, ExternalLink } from "lucide-react";
-
-const SITE = "https://www.aksantictech.com";
+import { Loader2, ArrowRight } from "lucide-react";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -77,8 +75,7 @@ export default function Login() {
     } catch (e) {
       console.error("Connexion :", e);
       setErreur(
-        "La connexion a échoué. Si cela se reproduit, prévenez l'administrateur : " +
-        (e as Error).message,
+        "La connexion a échoué. Vérifiez que le service d’authentification est disponible.",
       );
       setCharge(false);
     }
@@ -90,8 +87,9 @@ export default function Login() {
       <div className="relative hidden overflow-hidden bg-navy-900 lg:flex lg:flex-col">
         <FondNavy />
 
-        <header className="relative z-10 px-12 pt-10">
+        <header className="relative z-10 flex items-center gap-6 px-12 pt-10">
           <AksanticLogo size={40} clair />
+          <ImaraLogo size={70} />
         </header>
 
         {/* La sphère est le sujet. Tout le reste lui laisse la place. */}
@@ -103,7 +101,7 @@ export default function Login() {
 
           <div className="monte mt-10 max-w-md text-center">
             <h2 className="font-display text-3xl font-extrabold leading-tight tracking-tight text-white">
-              Le registre de l'entreprise.
+              Gestion des entreprises
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-ciel-200">
               Clients, factures, encaissements, dépenses, contrats, courrier, équipe.
@@ -112,25 +110,14 @@ export default function Login() {
           </div>
         </div>
 
-        <footer className="relative z-10 flex items-end justify-between gap-6 border-t border-white/10 px-12 py-6">
-          <dl className="space-y-1 font-mono text-[11px] text-ciel-300">
-            <div className="flex gap-3"><dt className="w-12 text-acier-500">RCCM</dt><dd>{SOCIETE.rccm}</dd></div>
-            <div className="flex gap-3"><dt className="w-12 text-acier-500">Id.Nat</dt><dd>{SOCIETE.idNat}</dd></div>
-          </dl>
-          <a
-            href={SITE} target="_blank" rel="noreferrer"
-            className="flex shrink-0 items-center gap-1.5 text-xs text-ciel-300 transition-colors hover:text-orchidee"
-          >
-            aksantictech.com <ExternalLink size={12} />
-          </a>
-        </footer>
       </div>
 
       {/* ------------------------------------------------------- le formulaire */}
       <div className="flex min-h-screen flex-col justify-center bg-white px-6 py-12 sm:px-12">
         <div className="mx-auto w-full max-w-sm">
-          <div className="mb-10 flex justify-center lg:hidden">
-            <AksanticLogo size={52} />
+          <div className="mb-10 flex items-center justify-center gap-5 lg:hidden">
+            <AksanticLogo size={38} />
+            <ImaraLogo size={58} />
           </div>
 
           <div className="monte">
@@ -148,7 +135,7 @@ export default function Login() {
               <input
                 type="email" required autoComplete="email" autoFocus
                 value={email} onChange={(e) => setEmail(e.target.value)}
-                placeholder="prenom@aksantictech.com"
+                placeholder="prenom@exemple.com"
                 className="champ"
               />
             </label>
@@ -187,12 +174,6 @@ export default function Login() {
               Pas de compte ? Ils sont créés par un administrateur depuis l'onglet Admin.
               Le mot de passe se transmet de vive voix, jamais par message.
             </p>
-            <a
-              href={SITE} target="_blank" rel="noreferrer"
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-orchidee-600 transition-colors hover:text-navy-900"
-            >
-              www.aksantictech.com <ExternalLink size={12} />
-            </a>
           </div>
         </div>
       </div>

@@ -1,15 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase-server";
+import { estEntreprise, type Entreprise } from "@/lib/entreprises";
+import type { Profile } from "@/lib/types";
 import { NextResponse } from "next/server";
-
-/**
- * Création et désactivation de comptes.
- *
- * Cette route utilise la clé service_role, qui contourne la RLS. C'est le seul
- * endroit de l'application où elle apparaît, et elle ne quitte jamais le serveur.
- * Chaque appel revérifie donc lui-même que l'appelant est admin : on ne fait pas
- * confiance au client, jamais, même si le bouton n'est affiché qu'aux admins.
- */
 
 const admin = () =>
   createClient(
@@ -18,99 +11,89 @@ const admin = () =>
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
 
-async function exigeAdmin() {
+const erreur = (message: string, status = 400) =>
+  NextResponse.json({ erreur: message }, { status });
+
+const roles = ["admin", "finance", "membre"];
+
+async function exigeAdmin(entreprise: unknown) {
+  if (!estEntreprise(entreprise)) return erreur("Entreprise inconnue.");
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { erreur: "Non authentifié", code: 401 as const };
+  if (!user) return erreur("Non authentifié", 401);
 
   const { data: profil } = await supabase
-    .from("profiles").select("role, is_active").eq("id", user.id).single();
-
-  if (!profil?.is_active || profil.role !== "admin") {
-    return { erreur: "Réservé aux administrateurs", code: 403 as const };
+    .from("profiles").select("*").eq("id", user.id).single<Profile>();
+  if (!profil?.is_active || profil.role !== "admin" ||
+      (!profil.super_admin && profil.entreprise !== entreprise)) {
+    return erreur("Accès refusé pour cette entreprise.", 403);
   }
-  return { user };
+  return { profil, entreprise };
 }
 
 export async function POST(req: Request) {
-  const garde = await exigeAdmin();
-  if ("erreur" in garde) {
-    return NextResponse.json({ erreur: garde.erreur }, { status: garde.code });
+  const { email, full_name, poste, role, password, entreprise } = await req.json();
+  const garde = await exigeAdmin(entreprise);
+  if (garde instanceof Response) return garde;
+  if (typeof email !== "string" || !email.trim() || typeof full_name !== "string" || !full_name.trim()) {
+    return erreur("Adresse email et nom sont obligatoires.");
   }
+  if (typeof password !== "string" || password.length < 10) {
+    return erreur("Le mot de passe doit faire au moins 10 caractères.");
+  }
+  if (!roles.includes(role)) return erreur("Rôle inconnu.");
 
-  const { email, full_name, poste, role, password } = await req.json();
-
-  if (!email?.trim() || !full_name?.trim()) {
-    return NextResponse.json({ erreur: "Adresse email et nom sont obligatoires." }, { status: 400 });
-  }
-  if (!password || password.length < 10) {
-    return NextResponse.json(
-      { erreur: "Le mot de passe doit faire au moins 10 caractères." },
-      { status: 400 },
-    );
-  }
-  if (!["admin", "finance", "membre"].includes(role)) {
-    return NextResponse.json({ erreur: "Rôle inconnu." }, { status: 400 });
-  }
-
-  // email_confirm: true — le compte est utilisable tout de suite.
-  // Passer par l'email de confirmation supposerait un SMTP configuré ; le
-  // service par défaut de Supabase est bridé et finira en spam. On transmet
-  // le mot de passe de vive voix, l'utilisateur le change ensuite.
-  const { data, error } = await admin().auth.admin.createUser({
+  const service = admin();
+  const { data, error } = await service.auth.admin.createUser({
     email: email.trim().toLowerCase(),
     password,
     email_confirm: true,
-    user_metadata: { full_name: full_name.trim(), role },
+    user_metadata: { full_name: full_name.trim() },
   });
+  if (error) return erreur(error.message);
 
-  if (error) {
-    const dejaPris = error.message.toLowerCase().includes("already");
-    return NextResponse.json(
-      { erreur: dejaPris ? "Cette adresse a déjà un compte." : error.message },
-      { status: 400 },
-    );
+  // Le profil reste inactif jusqu'à l'affectation effective de l'entreprise.
+  const { error: profilError } = await service.from("profiles").update({
+    entreprise: garde.entreprise, role, is_active: true,
+    poste: typeof poste === "string" ? poste.trim() : "",
+  }).eq("id", data.user.id).select("id").single();
+  if (profilError) {
+    await service.auth.admin.deleteUser(data.user.id);
+    return erreur(profilError.message);
   }
-
-  // Le trigger handle_new_user a créé le profil ; on complète le poste.
-  if (poste?.trim()) {
-    await admin().from("profiles").update({ poste: poste.trim() }).eq("id", data.user.id);
-  }
-
   return NextResponse.json({ id: data.user.id });
 }
 
 export async function PATCH(req: Request) {
-  const garde = await exigeAdmin();
-  if ("erreur" in garde) {
-    return NextResponse.json({ erreur: garde.erreur }, { status: garde.code });
+  const { id, is_active, role, password, entreprise, nouvelleEntreprise } = await req.json();
+  const garde = await exigeAdmin(entreprise);
+  if (garde instanceof Response) return garde;
+  if (id === garde.profil.id) return erreur("Modifiez votre mot de passe depuis Mon compte.");
+  if (role !== undefined && !roles.includes(role)) return erreur("Rôle inconnu.");
+  if (password !== undefined && (typeof password !== "string" || password.length < 10)) {
+    return erreur("Mot de passe trop court (10 caractères minimum).");
+  }
+  if (nouvelleEntreprise !== undefined && (!garde.profil.super_admin || !estEntreprise(nouvelleEntreprise))) {
+    return erreur("Le changement d’entreprise est réservé au super administrateur.", 403);
   }
 
-  const { id, is_active, role, password } = await req.json();
+  const service = admin();
+  const { data: cible } = await service.from("profiles").select("id")
+    .eq("id", id).eq("entreprise", garde.entreprise).eq("super_admin", false).maybeSingle();
+  if (!cible) return erreur("Compte introuvable dans cette entreprise.", 404);
 
-  if (id === garde.user.id && (is_active === false || (role && role !== "admin"))) {
-    return NextResponse.json(
-      { erreur: "Vous ne pouvez pas retirer vos propres accès. Demandez à un autre administrateur." },
-      { status: 400 },
-    );
-  }
-
-  if (password) {
-    if (password.length < 10) {
-      return NextResponse.json({ erreur: "Mot de passe trop court (10 caractères minimum)." }, { status: 400 });
-    }
-    const { error } = await admin().auth.admin.updateUserById(id, { password });
-    if (error) return NextResponse.json({ erreur: error.message }, { status: 400 });
-  }
-
-  const champs: Record<string, unknown> = {};
+  // Une modification d'accès et un changement de mot de passe sont deux actions distinctes.
+  const champs: { is_active?: boolean; role?: string; entreprise?: Entreprise } = {};
   if (typeof is_active === "boolean") champs.is_active = is_active;
   if (role) champs.role = role;
-
+  if (nouvelleEntreprise) champs.entreprise = nouvelleEntreprise;
   if (Object.keys(champs).length) {
-    const { error } = await admin().from("profiles").update(champs).eq("id", id);
-    if (error) return NextResponse.json({ erreur: error.message }, { status: 400 });
+    const { error } = await service.from("profiles").update(champs)
+      .eq("id", id).eq("entreprise", garde.entreprise).eq("super_admin", false).select("id").single();
+    if (error) return erreur(error.message);
+  } else if (password) {
+    const { error } = await service.auth.admin.updateUserById(id, { password });
+    if (error) return erreur(error.message);
   }
-
   return NextResponse.json({ ok: true });
 }
