@@ -40,6 +40,9 @@ export const fmt = (n: number, devise: Devise = "CDF") =>
     maximumFractionDigits: devise === "CDF" ? 0 : 2,
   }).format(Number(n) || 0);
 
+const formatTaux = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 4 });
+export const fmtTaux = (taux: number) => formatTaux.format(Number(taux));
+
 export const dateFr = (d?: string | null) =>
   d ? new Date(d + "T00:00:00").toLocaleDateString("fr-FR",
       { day: "2-digit", month: "short", year: "numeric" }) : "—";

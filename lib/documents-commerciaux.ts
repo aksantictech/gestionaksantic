@@ -1,6 +1,6 @@
 import { chargerMarques, reserveAuxDocumentsReels, typesMarque, type Marques } from "./marques-documents";
 import { entreprises, type Entreprise } from "./entreprises";
-import { dateFr, fmt, payeCdf, toCdf, totalFacture } from "./money";
+import { dateFr, fmt, fmtTaux, payeCdf, toCdf, totalFacture } from "./money";
 import type { Client, Devise, Facture, Paiement } from "./types";
 import logoAksantic from "@/components/apercu-marque-blanc.png";
 
@@ -110,7 +110,7 @@ export async function telechargerDocument(
   y += 13;
   if (document.devise !== "CDF") {
     bloc("Contre-valeur", [
-      `1 ${document.devise} = ${montant(document.taux, "CDF")}`,
+      `1 ${document.devise} = ${fmtTaux(document.taux).replace(/[\u00a0\u202f]/g, " ")} CDF`,
       montant(toCdf(total, document.devise, document.taux), "CDF"),
     ]);
   }

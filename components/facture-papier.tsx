@@ -3,7 +3,7 @@
 import { ImaraLogo, useEntreprise } from "./entreprise";
 import { entreprises } from "@/lib/entreprises";
 import { AksanticLogo } from "./logo";
-import { fmt, dateFr, toCdf, totalFacture, payeCdf, resteCdf, montantEnLettres } from "@/lib/money";
+import { fmt, fmtTaux, dateFr, toCdf, totalFacture, payeCdf, resteCdf, montantEnLettres } from "@/lib/money";
 import { typesMarque, type Marques } from "@/lib/marques-documents";
 import type { Client, Facture, Paiement } from "@/lib/types";
 
@@ -79,7 +79,7 @@ export function FacturePapier({
             {f.devise !== "CDF" && (
               <div className="flex justify-between">
                 <dt className="text-acier">Taux appliqué</dt>
-                <dd className="font-mono">1 {f.devise} = {fmt(f.taux)} FC</dd>
+                <dd className="font-mono">1 {f.devise} = {fmtTaux(f.taux)} FC</dd>
               </div>
             )}
           </dl>
